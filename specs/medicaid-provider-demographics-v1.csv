@@ -1,0 +1,34 @@
+standardized_col_name,lob_target,domain,data_type,raw_alias_examples,transformation_rule
+PROVIDER_NPI,NPI,Provider Identifier,string,NPI|NPI 1|NPI1|NPI Type 1|Type 1 NPI|Individual NPI|Provider NPI|Rendering NPI,Trim; preserve as string; validate 10 digits when populated
+PROVIDER_MEDICAID_ID,MedicaidProviderID,Provider Identifier,string,Medicaid Provider ID|Medicaid ID|State Provider ID|State Medicaid ID|MMIS Provider ID,Trim; preserve leading zeros
+PROVIDER_ENTITY_TYPE,ProviderType,Provider Demographics,string,Provider Type|Entity Type|Entity Type Code|Provider Entity Type|Individual Group Facility,Normalize configured source values only; do not infer unsupported values
+PROVIDER_FIRST_NAME,FirstName,Provider Demographics,string,First Name|Provider First Name|Prov First Name|FName|Given Name,Trim whitespace; normalize casing only if configured
+PROVIDER_MIDDLE_NAME,MiddleName,Provider Demographics,string,Middle Name|Provider Middle Name|Prov Middle Name|MName|Middle Initial|MI,Trim whitespace; preserve provided value
+PROVIDER_LAST_NAME,LastName,Provider Demographics,string,Last Name|Provider Last Name|Prov Last Name|LName|Surname|Family Name,Trim whitespace; normalize casing only if configured
+PROVIDER_NAME_PREFIX,NamePrefix,Provider Demographics,string,Prefix|Name Prefix|Provider Prefix|Title,Trim whitespace
+PROVIDER_NAME_SUFFIX,NameSuffix,Provider Demographics,string,Suffix|Name Suffix|Provider Suffix|Jr Sr,Trim whitespace
+PROVIDER_CREDENTIALS,Credentials,Provider Demographics,string,Credentials|Credential|Degree|Provider Credential|Provider Credentials,Trim; preserve compound credentials
+PROVIDER_ORGANIZATION_NAME,OrganizationName,Provider Demographics,string,Organization Name|Provider Organization Name|Practice Name|Group Name|Facility Name,Trim whitespace
+PROVIDER_LEGAL_NAME,LegalName,Provider Demographics,string,Legal Name|Provider Legal Name|Legal Business Name|Business Legal Name,Trim whitespace
+PROVIDER_DBA_NAME,DBAName,Provider Demographics,string,DBA|DBA Name|Doing Business As|Practice DBA|Other Organization Name,Trim whitespace
+PROVIDER_TAX_ID,TaxID,Provider Identifier,string,Tax ID|TaxID|TIN|Federal Tax ID|Employer Tax ID,Trim; remove formatting only if configured; preserve leading zeros
+PROVIDER_SEX,Gender,Provider Demographics,string,Sex|Gender|Provider Sex|Provider Gender,Normalize only through configured code mapping
+PROVIDER_DATE_OF_BIRTH,DateOfBirth,Provider Demographics,date,DOB|Date of Birth|Birth Date|Provider DOB|Provider Birth Date,Normalize to configured output date format
+PROVIDER_TAXONOMY_CODE,TaxonomyCode,Provider Classification,string,Taxonomy|Taxonomy Code|Provider Taxonomy|Primary Taxonomy|Healthcare Provider Taxonomy Code,Trim; uppercase when alphanumeric code
+PROVIDER_SPECIALTY,Specialty,Provider Classification,string,Specialty|Provider Specialty|Primary Specialty|Specialty Description,Trim; use configured code/description mapping only
+ACCEPTING_NEW_PATIENTS_INDICATOR,AcceptingNewPatients,Provider Network,boolean,Accepting New Patients|Accept New Patients|New Patients|Accepting Patients|ANP Indicator,Normalize configured yes/no values
+PROVIDER_LOCATION_ID,LocationID,Provider Location,string,Location ID|Provider Location ID|Service Location ID|Practice Location ID,Trim; preserve leading zeros
+PROVIDER_ADDRESS_TYPE,AddressType,Provider Location,string,Address Type|Provider Address Type|Location Type|Service Address Type,Normalize configured values only
+PROVIDER_ADDRESS_LINE_1,AddressLine1,Provider Location,string,Address 1|Address Line 1|Provider Address 1|Service Address 1|Practice Address 1|Street 1,Trim whitespace
+PROVIDER_ADDRESS_LINE_2,AddressLine2,Provider Location,string,Address 2|Address Line 2|Provider Address 2|Service Address 2|Practice Address 2|Street 2,Trim whitespace
+PROVIDER_CITY,City,Provider Location,string,City|Provider City|Service City|Practice City,Trim whitespace
+PROVIDER_STATE,State,Provider Location,string,State|Provider State|Service State|Practice State|State Code,Normalize to configured state representation
+PROVIDER_ZIP_CODE,ZipCode,Provider Location,string,Zip|ZIP Code|Postal Code|Provider Zip|Service Zip|Practice Zip,Preserve leading zeros; normalize ZIP/ZIP+4 only if configured
+PROVIDER_COUNTY_CODE,CountyCode,Provider Location,string,County Code|Provider County|County|Service County Code,Trim; preserve leading zeros
+PROVIDER_PHONE_NUMBER,Phone,Provider Contact,string,Phone|Phone Number|Provider Phone|Telephone|Service Phone|Practice Phone,Normalize punctuation only if configured; preserve extension separately if unsupported
+PROVIDER_FAX_NUMBER,Fax,Provider Contact,string,Fax|Fax Number|Provider Fax|Service Fax|Practice Fax,Normalize punctuation only if configured
+PROVIDER_EMAIL_ADDRESS,Email,Provider Contact,string,Email|Email Address|Provider Email|Service Email|Practice Email,Trim; lowercase only if configured
+PROVIDER_MEDICAID_EFFECTIVE_DATE,MedicaidEffectiveDate,Medicaid Enrollment,date,Medicaid Effective Date|Medicaid Eff Date|Enrollment Effective Date|Provider Effective Date|Eff Date,Normalize to configured output date format
+PROVIDER_MEDICAID_END_DATE,MedicaidEndDate,Medicaid Enrollment,date,Medicaid End Date|Medicaid Term Date|Enrollment End Date|Provider Termination Date|Term Date|End Date,Normalize to configured output date format
+PROVIDER_MEDICAID_ENROLLMENT_STATUS,EnrollmentStatus,Medicaid Enrollment,string,Enrollment Status|Medicaid Enrollment Status|Provider Status|Medicaid Status,Normalize only through configured status map
+PROVIDER_ENROLLMENT_APPLICATION_DATE,ApplicationDate,Medicaid Enrollment,date,Application Date|Enrollment Application Date|Medicaid Application Date|Provider Application Date,Normalize to configured output date format

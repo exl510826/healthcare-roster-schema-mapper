@@ -1,0 +1,129 @@
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { catalogueRequest, downloadCatalogue, saveCatalogue } from './catalogueApi';
+import type { CanonicalInput, LobInput, ManagedColumn, Version } from './catalogueApi';
+import type { LobTarget } from './api';
+
+const types = ['string', 'integer', 'decimal', 'boolean', 'date', 'datetime'];
+const blankCanonical = (): CanonicalInput => ({ canonical_id: '', canonical_name: '', description: '', business_definition: '', domain: '', data_type: 'string', negative_keywords: [], example_values: [], valid_lob_target_ids: [], default_lob_target_id: null, alias_records: [], active: true });
+const blankLob = (): LobInput => ({ lob_target_id: '', lob_target_name: '', lob: '', entity: '', state: '', active: true });
+const message = (error: unknown) => error instanceof Error ? error.message : 'Operation failed. Please retry.';
+
+function TextField({ label, value, onChange, required = false, readOnly = false, maxLength = 80, multiline = false }: {
+  label: string; value: string; onChange: (value: string) => void; required?: boolean; readOnly?: boolean; maxLength?: number; multiline?: boolean;
+}) {
+  const props = { className: 'form-control', value, onChange: (event: { target: { value: string } }) => onChange(event.target.value), required, readOnly, maxLength };
+  return <label className="catalogue-field">{label}{multiline ? <textarea {...props} rows={3} /> : <input {...props} />}</label>;
+}
+
+function CanonicalForm({ initial, isNew, lobs, onSave, onCancel, busy }: {
+  initial: CanonicalInput; isNew: boolean; lobs: LobTarget[]; onSave: (value: CanonicalInput) => void; onCancel: () => void; busy: boolean;
+}) {
+  const [value, setValue] = useState(initial);
+  const [negative, setNegative] = useState(initial.negative_keywords.join('\n'));
+  const [examples, setExamples] = useState(initial.example_values.join('\n'));
+  const update = <K extends keyof CanonicalInput>(key: K, next: CanonicalInput[K]) => setValue(previous => ({ ...previous, [key]: next }));
+  const submit = (event: FormEvent) => { event.preventDefault(); onSave({ ...value, negative_keywords: negative.split('\n').filter(text => text.trim()), example_values: examples.split('\n').filter(text => text.trim()) }); };
+  return <form className="note-card catalogue-editor mt-4" aria-label="Canonical editor" onSubmit={submit}><h2>{isNew ? 'Add Canonical Column' : 'Edit Canonical Column'}</h2>
+    <fieldset disabled={busy}><div className="catalogue-form-grid">
+      <TextField label="Canonical ID" value={value.canonical_id} required readOnly={!isNew} onChange={text => update('canonical_id', text)} />
+      <TextField label="Canonical Name" value={value.canonical_name} required maxLength={120} onChange={text => update('canonical_name', text)} />
+      <TextField label="Domain" value={value.domain} required onChange={text => update('domain', text)} />
+      <label className="catalogue-field">Data Type<select className="form-select" value={value.data_type} onChange={event => update('data_type', event.target.value)}>{types.map(type => <option key={type}>{type}</option>)}</select></label>
+      <TextField label="Description" value={value.description} multiline maxLength={1000} onChange={text => update('description', text)} />
+      <TextField label="Business Definition" value={value.business_definition} multiline maxLength={4000} onChange={text => update('business_definition', text)} />
+      <TextField label="Negative keywords (one per line)" value={negative} multiline maxLength={100000} onChange={setNegative} />
+      <TextField label="Synthetic example values (one per line)" value={examples} multiline maxLength={100000} onChange={setExamples} />
+    </div><fieldset className="mt-3"><legend className="fs-5">Aliases and abbreviations</legend>
+      {value.alias_records.map((alias, index) => <div className="catalogue-alias-row" key={index}>
+        <TextField label={`Alias text ${index + 1}`} value={alias.alias_text} maxLength={200} required onChange={text => update('alias_records', value.alias_records.map((item, i) => i === index ? { ...item, alias_text: text } : item))} />
+        <label>Alias type {index + 1}<select className="form-select" value={alias.alias_type} onChange={event => update('alias_records', value.alias_records.map((item, i) => i === index ? { ...item, alias_type: event.target.value as 'alias' | 'abbreviation' } : item))}><option value="alias">Alias</option><option value="abbreviation">Abbreviation</option></select></label>
+        <label className="form-check"><input className="form-check-input" type="checkbox" checked={alias.active} onChange={event => update('alias_records', value.alias_records.map((item, i) => i === index ? { ...item, active: event.target.checked } : item))} />Alias active {index + 1}</label>
+        {!alias.alias_text && <button type="button" className="btn btn-outline-secondary" onClick={() => update('alias_records', value.alias_records.filter((_, i) => i !== index))}>Remove empty alias</button>}
+      </div>)}
+      <button className="btn btn-outline-primary btn-sm mt-2" type="button" onClick={() => update('alias_records', [...value.alias_records, { alias_text: '', alias_type: 'alias', active: true }])}>Add alias or abbreviation</button>
+      <p className="small text-secondary mt-2">Uncheck Active to retain an alias as inactive. Normalization changes punctuation and spacing only.</p>
+    </fieldset><fieldset className="mt-3"><legend className="fs-5">Valid LOB Targets</legend><p>No selected targets means unrestricted / unspecified. Applicability is configuration only in this phase.</p>
+      {lobs.filter(lob => lob.active || value.valid_lob_target_ids.includes(lob.lob_target_id)).map(lob => <label className="form-check" key={lob.lob_target_id}><input className="form-check-input" type="checkbox" checked={value.valid_lob_target_ids.includes(lob.lob_target_id)} onChange={event => { const allowed = event.target.checked ? [...value.valid_lob_target_ids, lob.lob_target_id] : value.valid_lob_target_ids.filter(id => id !== lob.lob_target_id); setValue(previous => ({ ...previous, valid_lob_target_ids: allowed, default_lob_target_id: allowed.length === 1 ? allowed[0] : !allowed.length || allowed.includes(previous.default_lob_target_id ?? '') ? previous.default_lob_target_id : null })); }} />{lob.lob_target_name} <small>({lob.lob_target_id}{lob.active ? '' : ' · inactive'})</small></label>)}
+    </fieldset><label className="catalogue-field mt-3">Default LOB Target<select className="form-select" value={value.default_lob_target_id ?? ''} onChange={event => update('default_lob_target_id', event.target.value || null)}><option value="">Not configured</option>{lobs.filter(lob => lob.active && (!value.valid_lob_target_ids.length || value.valid_lob_target_ids.includes(lob.lob_target_id))).map(lob => <option value={lob.lob_target_id} key={lob.lob_target_id}>{lob.lob_target_name}</option>)}</select><small>Auto-populated for mapping; allowed alternatives remain available for human override.</small></label><label className="form-check mt-3"><input className="form-check-input" type="checkbox" checked={value.active} onChange={event => update('active', event.target.checked)} />Canonical active</label>
+    <div className="d-flex gap-2 mt-4"><button className="btn btn-primary" type="submit">Save canonical</button><button className="btn btn-outline-secondary" type="button" onClick={onCancel}>Cancel editor</button></div></fieldset>
+  </form>;
+}
+
+function LobForm({ initial, isNew, onSave, onCancel, busy }: { initial: LobInput; isNew: boolean; onSave: (value: LobInput) => void; onCancel: () => void; busy: boolean }) {
+  const [value, setValue] = useState(initial);
+  return <form className="note-card mt-4" aria-label="LOB target editor" onSubmit={event => { event.preventDefault(); onSave(value); }}><h2>{isNew ? 'Add LOB Target' : 'Edit LOB Target'}</h2><fieldset disabled={busy}><div className="catalogue-form-grid">{(['lob_target_id', 'lob_target_name', 'lob', 'entity', 'state'] as const).map((field, index) => <TextField key={field} label={['LOB Target ID', 'LOB Target Name', 'LOB', 'Entity', 'State'][index]} value={value[field] ?? ''} required={index < 3} readOnly={!isNew && index === 0} maxLength={index === 1 ? 120 : 80} onChange={text => setValue(previous => ({ ...previous, [field]: text }))} />)}</div><label className="form-check mt-3"><input type="checkbox" className="form-check-input" checked={value.active} onChange={event => setValue(previous => ({ ...previous, active: event.target.checked }))} />LOB active</label><div className="d-flex gap-2 mt-4"><button className="btn btn-primary">Save LOB target</button><button type="button" className="btn btn-outline-secondary" onClick={onCancel}>Cancel editor</button></div></fieldset></form>;
+}
+
+export default function CatalogueManagement() {
+  const [tab, setTab] = useState<'canonical' | 'lob' | 'versions'>('canonical');
+  const [columns, setColumns] = useState<ManagedColumn[]>([]);
+  const [lobs, setLobs] = useState<LobTarget[]>([]);
+  const [version, setVersion] = useState<Version | null>(null);
+  const [history, setHistory] = useState<Version[]>([]);
+  const [versionDetail, setVersionDetail] = useState<Version | null>(null);
+  const [q, setQ] = useState(''); const [active, setActive] = useState('all');
+  const [domain, setDomain] = useState(''); const [type, setType] = useState(''); const [lob, setLob] = useState('');
+  const [sort, setSort] = useState('canonical_name'); const [descending, setDescending] = useState(false);
+  const [canonical, setCanonical] = useState<CanonicalInput | null>(null);
+  const [lobEdit, setLobEdit] = useState<LobInput | null>(null);
+  const [isNew, setIsNew] = useState(false); const [revision, setRevision] = useState(0);
+  const [busy, setBusy] = useState(false); const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(''); const [notice, setNotice] = useState('');
+  const [importFile, setImportFile] = useState<File | null>(null); const [importFormat, setImportFormat] = useState('json');
+
+  useEffect(() => {
+    const controller = new AbortController(); setLoading(true); setError('');
+    const query = new URLSearchParams({ q, active, domain, data_type: type, lob });
+    const timer = window.setTimeout(() => {
+      Promise.all([
+        catalogueRequest<ManagedColumn[]>(`canonical-columns?${query}`, { signal: controller.signal }),
+        catalogueRequest<LobTarget[]>('lob-targets?active=all', { signal: controller.signal }),
+        catalogueRequest<Version>('catalogue/version', { signal: controller.signal }),
+        catalogueRequest<Version[]>('catalogue/versions', { signal: controller.signal }),
+      ]).then(([nextColumns, nextLobs, nextVersion, nextHistory]) => {
+        if (!controller.signal.aborted) { setColumns(nextColumns); setLobs(nextLobs); setVersion(nextVersion); setHistory(nextHistory); }
+      }).catch(error => { if (!controller.signal.aborted) setError(message(error)); })
+        .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    }, 180);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [q, active, domain, type, lob, revision]);
+
+  async function perform(action: () => Promise<unknown>, success: string) {
+    setBusy(true); setError(''); setNotice('');
+    try { await action(); setNotice(success); setRevision(value => value + 1); return true; }
+    catch (error) { setError(message(error)); return false; }
+    finally { setBusy(false); }
+  }
+  async function save(value: CanonicalInput | LobInput, kind: 'canonical' | 'lob') {
+    const path = kind === 'canonical' ? 'canonical-columns' : 'lob-targets';
+    const id = 'canonical_id' in value ? value.canonical_id : value.lob_target_id;
+    const saved = await perform(() => saveCatalogue(isNew ? path : `${path}/${encodeURIComponent(id)}`, value, isNew), 'Configuration saved. Real changes create one version; unchanged saves keep the current version.');
+    if (saved) { setCanonical(null); setLobEdit(null); }
+  }
+  const listedLobs = lobs.filter(item => (active === 'all' || item.active === (active === 'true')) && `${item.lob_target_id} ${item.lob_target_name} ${item.lob} ${item.entity} ${item.state}`.toLowerCase().includes(q.toLowerCase()));
+  const sorted = [...columns].sort((a, b) => String(a[sort as keyof ManagedColumn]).localeCompare(String(b[sort as keyof ManagedColumn])) * (descending ? -1 : 1));
+  function editColumn(column: ManagedColumn) {
+    setIsNew(false); setCanonical({ ...blankCanonical(), ...Object.fromEntries(Object.keys(blankCanonical()).map(key => [key, column[key as keyof ManagedColumn] ?? blankCanonical()[key as keyof CanonicalInput]])) , alias_records: (column.alias_records ?? []).map(alias => ({ alias_text: alias.alias_text, alias_type: alias.alias_type, active: alias.active })) } as CanonicalInput);
+  }
+  return <>
+    <div className="eyebrow">THE SHARED VOCABULARY</div><h1>Canonical Columns</h1><p className="page-intro">Manage definitions, aliases, LOB targets and their catalogue versions.</p>
+    <div className="catalogue-version mb-3">{version?.version_number ? <>Current catalogue: <strong>Version {version.version_number}</strong><span className="column-description">Snapshot SHA-256: <code>{version.snapshot_hash}</code></span></> : 'Loading catalogue version…'}</div>
+    <div className="d-flex gap-2 flex-wrap mb-4" role="group" aria-label="Catalogue views">{(['canonical', 'lob', 'versions'] as const).map(item => <button key={item} className={`btn ${tab === item ? 'btn-primary' : 'btn-outline-primary'}`} aria-pressed={tab === item} disabled={busy} onClick={() => { setTab(item); setCanonical(null); setLobEdit(null); setQ(''); }}>{item === 'canonical' ? 'Canonical definitions' : item === 'lob' ? 'LOB targets' : 'Version history'}</button>)}</div>
+    {error && <div className="alert alert-danger catalogue-errors" role="alert">{error}<div><button className="btn btn-sm btn-outline-danger mt-2" onClick={() => setRevision(value => value + 1)}>Try again</button></div></div>}
+    {notice && <p className="alert alert-info" role="status">{notice}</p>}
+    {tab !== 'versions' && <>
+      <div className="catalogue-filters mb-3"><label>Search catalogue<input className="form-control" type="search" value={q} onChange={event => setQ(event.target.value)} placeholder="ID, name, alias, description or domain" /></label><label>Active filter<select className="form-select" value={active} onChange={event => setActive(event.target.value)}><option value="all">Active and inactive</option><option value="true">Active only</option><option value="false">Inactive only</option></select></label>
+        {tab === 'canonical' && <><label>Domain filter<input className="form-control" value={domain} onChange={event => setDomain(event.target.value)} /></label><label>Data type filter<select className="form-select" value={type} onChange={event => setType(event.target.value)}><option value="">All types</option>{types.map(item => <option key={item}>{item}</option>)}</select></label><label>LOB applicability filter<select className="form-select" value={lob} onChange={event => setLob(event.target.value)}><option value="">All applicability</option>{lobs.map(item => <option key={item.lob_target_id} value={item.lob_target_id}>{item.lob_target_name}</option>)}</select></label><label>Sort catalogue<select className="form-select" value={sort} onChange={event => setSort(event.target.value)}>{['canonical_id', 'canonical_name', 'domain', 'data_type', 'active'].map(item => <option key={item}>{item}</option>)}</select></label><button className="btn btn-outline-primary" onClick={() => setDescending(value => !value)}>{descending ? 'Descending' : 'Ascending'}</button></>}
+      </div>
+      <div className="d-flex gap-2 flex-wrap mb-3"><button className="btn btn-primary" disabled={busy} onClick={() => { setIsNew(true); if (tab === 'canonical') setCanonical(blankCanonical()); else setLobEdit(blankLob()); }}>{tab === 'canonical' ? 'Add Canonical Column' : 'Add LOB Target'}</button>{(['csv', 'json'] as const).map(format => <button key={format} className="btn btn-outline-primary" disabled={busy} onClick={() => void perform(() => downloadCatalogue(format, tab), `Exported ${format.toUpperCase()} configuration, including inactive entries.`)}>Export {format.toUpperCase()}</button>)}</div>
+      {loading && <p role="status">Loading canonical columns…</p>}
+      {!loading && tab === 'canonical' && <section className="catalogue-panel" aria-label="Canonical catalogue"><div className="panel-heading"><h2>Column definitions</h2><span>{columns.filter(item => item.active).length} active columns</span></div><div className="table-responsive"><table className="table catalogue-management-table align-middle mb-0"><thead><tr>{['Canonical ID / Name', 'Domain', 'Data type', 'Aliases / abbreviations', 'Active', 'Actions'].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>{sorted.map(item => <tr key={item.canonical_id}><td><code>{item.canonical_id}</code><strong className="d-block">{item.canonical_name}</strong><span className="column-description">{item.description}</span></td><td>{item.domain}</td><td>{item.data_type}</td><td>{[...(item.aliases ?? []), ...(item.abbreviations ?? [])].join(', ') || '—'}</td><td>{item.active ? 'Active' : 'Inactive'}</td><td><div className="d-flex gap-2 flex-wrap"><button className="btn btn-sm btn-outline-primary" disabled={busy} aria-label={`Edit ${item.canonical_id}`} onClick={() => editColumn(item)}>Edit</button><button className="btn btn-sm btn-outline-secondary" disabled={busy} onClick={() => void perform(() => catalogueRequest(`canonical-columns/${encodeURIComponent(item.canonical_id)}/${item.active ? 'deactivate' : 'activate'}`, { method: 'POST' }), 'Canonical activation updated.')} aria-label={`${item.active ? 'Deactivate' : 'Reactivate'} ${item.canonical_id}`}>{item.active ? 'Deactivate' : 'Reactivate'}</button></div></td></tr>)}</tbody></table></div>{!columns.length && <p className="p-4">No canonical columns yet{q || domain || type || lob ? ' matching these filters' : ''}.</p>}</section>}
+      {tab === 'lob' && !loading && <section className="catalogue-panel"><div className="table-responsive"><table className="table catalogue-management-table align-middle mb-0"><thead><tr>{['LOB Target ID', 'Name', 'LOB', 'Entity', 'State', 'Active', 'Actions'].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>{listedLobs.map(item => <tr key={item.lob_target_id}><td><code>{item.lob_target_id}</code></td><td>{item.lob_target_name}</td><td>{item.lob}</td><td>{item.entity || 'Unspecified'}</td><td>{item.state || 'Unspecified'}</td><td>{item.active ? 'Active' : 'Inactive'}</td><td><button className="btn btn-outline-primary btn-sm" onClick={() => { setIsNew(false); setLobEdit(Object.fromEntries(Object.keys(blankLob()).map(key => [key, item[key as keyof LobTarget]])) as LobInput); }}>Edit {item.lob_target_id}</button> <button className="btn btn-outline-secondary btn-sm" disabled={busy} onClick={() => void perform(() => catalogueRequest(`lob-targets/${encodeURIComponent(item.lob_target_id)}/${item.active ? 'deactivate' : 'activate'}`, { method: 'POST' }), 'LOB target activation updated.')} aria-label={`${item.active ? 'Deactivate' : 'Reactivate'} ${item.lob_target_id}`}>{item.active ? 'Deactivate' : 'Reactivate'}</button></td></tr>)}</tbody></table></div>{!listedLobs.length && <p className="p-4">No LOB targets match.</p>}</section>}
+      {canonical && tab === 'canonical' && <CanonicalForm key={`${isNew}-${canonical.canonical_id}`} initial={canonical} isNew={isNew} lobs={lobs} busy={busy} onCancel={() => setCanonical(null)} onSave={value => void save(value, 'canonical')} />}
+      {lobEdit && tab === 'lob' && <LobForm key={`${isNew}-${lobEdit.lob_target_id}`} initial={lobEdit} isNew={isNew} busy={busy} onCancel={() => setLobEdit(null)} onSave={value => void save(value, 'lob')} />}
+      {tab === 'canonical' && <section className="note-card mt-4" aria-label="Catalogue import"><h2>Import catalogue</h2><p>Merge by stable canonical ID. Existing IDs are updated; omitted records stay unchanged. The entire file must validate before any change is saved.</p><form onSubmit={event => { event.preventDefault(); if (!importFile) return; const data = new FormData(); data.append('file', importFile); void perform(() => catalogueRequest(`catalogue/import?format=${importFormat}`, { method: 'POST', body: data }), 'Catalogue import saved atomically.'); }}><div className="catalogue-filters"><label>Import format<select className="form-select" value={importFormat} onChange={event => setImportFormat(event.target.value)}><option value="json">JSON</option><option value="csv">CSV</option></select></label><label>Catalogue file<input className="form-control" type="file" required accept=".csv,.json" onChange={event => setImportFile(event.target.files?.[0] ?? null)} /></label><button className="btn btn-primary" disabled={busy || !importFile}>Import catalogue</button></div></form><p className="small text-secondary mt-2">UTF-8, up to 5 MiB and 5,000 rows. CSV lists use |. JSON lists use arrays. JSON export can be imported again.</p></section>}
+    </>}
+    {tab === 'versions' && <section className="catalogue-panel"><div className="table-responsive"><table className="table catalogue-management-table"><thead><tr><th>Version</th><th>Created At</th><th>Change Summary</th><th>Snapshot Hash</th></tr></thead><tbody>{history.map(item => <tr key={item.catalogue_version_id}><td><button className="btn btn-link" onClick={() => void perform(async () => setVersionDetail(await catalogueRequest<Version>(`catalogue/versions/${item.catalogue_version_id}`)), 'Version snapshot loaded.')}>Version {item.version_number}</button></td><td>{new Date(item.created_at + (item.created_at.endsWith('Z') ? '' : 'Z')).toLocaleString()}</td><td>{item.change_summary}</td><td><code className="catalogue-hash">{item.snapshot_hash}</code></td></tr>)}</tbody></table></div>{versionDetail && <div className="p-3"><h2>Version {versionDetail.version_number} snapshot</h2><pre className="catalogue-snapshot">{JSON.stringify(JSON.parse(versionDetail.snapshot_json ?? '{}'), null, 2)}</pre></div>}</section>}
+  </>;
+}

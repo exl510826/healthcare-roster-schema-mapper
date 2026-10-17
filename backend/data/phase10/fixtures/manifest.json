@@ -1,0 +1,973 @@
+{
+  "output_schema_id": "MEDICAID_PROVIDER_DEMOGRAPHICS_V1",
+  "synthetic": true,
+  "catalogue": [
+    {
+      "standardized_col_name": "PROVIDER_NPI",
+      "lob_target": "NPI",
+      "domain": "Provider Identifier",
+      "data_type": "string",
+      "raw_alias_examples": "NPI|NPI 1|NPI1|NPI Type 1|Type 1 NPI|Individual NPI|Provider NPI|Rendering NPI",
+      "transformation_rule": "Trim; preserve as string; validate 10 digits when populated"
+    },
+    {
+      "standardized_col_name": "PROVIDER_MEDICAID_ID",
+      "lob_target": "MedicaidProviderID",
+      "domain": "Provider Identifier",
+      "data_type": "string",
+      "raw_alias_examples": "Medicaid Provider ID|Medicaid ID|State Provider ID|State Medicaid ID|MMIS Provider ID",
+      "transformation_rule": "Trim; preserve leading zeros"
+    },
+    {
+      "standardized_col_name": "PROVIDER_ENTITY_TYPE",
+      "lob_target": "ProviderType",
+      "domain": "Provider Demographics",
+      "data_type": "string",
+      "raw_alias_examples": "Provider Type|Entity Type|Entity Type Code|Provider Entity Type|Individual Group Facility",
+      "transformation_rule": "Normalize configured source values only; do not infer unsupported values"
+    },
+    {
+      "standardized_col_name": "PROVIDER_FIRST_NAME",
+      "lob_target": "FirstName",
+      "domain": "Provider Demographics",
+      "data_type": "string",
+      "raw_alias_examples": "First Name|Provider First Name|Prov First Name|FName|Given Name",
+      "transformation_rule": "Trim whitespace; normalize casing only if configured"
+    },
+    {
+      "standardized_col_name": "PROVIDER_MIDDLE_NAME",
+      "lob_target": "MiddleName",
+      "domain": "Provider Demographics",
+      "data_type": "string",
+      "raw_alias_examples": "Middle Name|Provider Middle Name|Prov Middle Name|MName|Middle Initial|MI",
+      "transformation_rule": "Trim whitespace; preserve provided value"
+    },
+    {
+      "standardized_col_name": "PROVIDER_LAST_NAME",
+      "lob_target": "LastName",
+      "domain": "Provider Demographics",
+      "data_type": "string",
+      "raw_alias_examples": "Last Name|Provider Last Name|Prov Last Name|LName|Surname|Family Name",
+      "transformation_rule": "Trim whitespace; normalize casing only if configured"
+    },
+    {
+      "standardized_col_name": "PROVIDER_NAME_PREFIX",
+      "lob_target": "NamePrefix",
+      "domain": "Provider Demographics",
+      "data_type": "string",
+      "raw_alias_examples": "Prefix|Name Prefix|Provider Prefix|Title",
+      "transformation_rule": "Trim whitespace"
+    },
+    {
+      "standardized_col_name": "PROVIDER_NAME_SUFFIX",
+      "lob_target": "NameSuffix",
+      "domain": "Provider Demographics",
+      "data_type": "string",
+      "raw_alias_examples": "Suffix|Name Suffix|Provider Suffix|Jr Sr",
+      "transformation_rule": "Trim whitespace"
+    },
+    {
+      "standardized_col_name": "PROVIDER_CREDENTIALS",
+      "lob_target": "Credentials",
+      "domain": "Provider Demographics",
+      "data_type": "string",
+      "raw_alias_examples": "Credentials|Credential|Degree|Provider Credential|Provider Credentials",
+      "transformation_rule": "Trim; preserve compound credentials"
+    },
+    {
+      "standardized_col_name": "PROVIDER_ORGANIZATION_NAME",
+      "lob_target": "OrganizationName",
+      "domain": "Provider Demographics",
+      "data_type": "string",
+      "raw_alias_examples": "Organization Name|Provider Organization Name|Practice Name|Group Name|Facility Name",
+      "transformation_rule": "Trim whitespace"
+    },
+    {
+      "standardized_col_name": "PROVIDER_LEGAL_NAME",
+      "lob_target": "LegalName",
+      "domain": "Provider Demographics",
+      "data_type": "string",
+      "raw_alias_examples": "Legal Name|Provider Legal Name|Legal Business Name|Business Legal Name",
+      "transformation_rule": "Trim whitespace"
+    },
+    {
+      "standardized_col_name": "PROVIDER_DBA_NAME",
+      "lob_target": "DBAName",
+      "domain": "Provider Demographics",
+      "data_type": "string",
+      "raw_alias_examples": "DBA|DBA Name|Doing Business As|Practice DBA|Other Organization Name",
+      "transformation_rule": "Trim whitespace"
+    },
+    {
+      "standardized_col_name": "PROVIDER_TAX_ID",
+      "lob_target": "TaxID",
+      "domain": "Provider Identifier",
+      "data_type": "string",
+      "raw_alias_examples": "Tax ID|TaxID|TIN|Federal Tax ID|Employer Tax ID",
+      "transformation_rule": "Trim; remove formatting only if configured; preserve leading zeros"
+    },
+    {
+      "standardized_col_name": "PROVIDER_SEX",
+      "lob_target": "Gender",
+      "domain": "Provider Demographics",
+      "data_type": "string",
+      "raw_alias_examples": "Sex|Gender|Provider Sex|Provider Gender",
+      "transformation_rule": "Normalize only through configured code mapping"
+    },
+    {
+      "standardized_col_name": "PROVIDER_DATE_OF_BIRTH",
+      "lob_target": "DateOfBirth",
+      "domain": "Provider Demographics",
+      "data_type": "date",
+      "raw_alias_examples": "DOB|Date of Birth|Birth Date|Provider DOB|Provider Birth Date",
+      "transformation_rule": "Normalize to configured output date format"
+    },
+    {
+      "standardized_col_name": "PROVIDER_TAXONOMY_CODE",
+      "lob_target": "TaxonomyCode",
+      "domain": "Provider Classification",
+      "data_type": "string",
+      "raw_alias_examples": "Taxonomy|Taxonomy Code|Provider Taxonomy|Primary Taxonomy|Healthcare Provider Taxonomy Code",
+      "transformation_rule": "Trim; uppercase when alphanumeric code"
+    },
+    {
+      "standardized_col_name": "PROVIDER_SPECIALTY",
+      "lob_target": "Specialty",
+      "domain": "Provider Classification",
+      "data_type": "string",
+      "raw_alias_examples": "Specialty|Provider Specialty|Primary Specialty|Specialty Description",
+      "transformation_rule": "Trim; use configured code/description mapping only"
+    },
+    {
+      "standardized_col_name": "ACCEPTING_NEW_PATIENTS_INDICATOR",
+      "lob_target": "AcceptingNewPatients",
+      "domain": "Provider Network",
+      "data_type": "boolean",
+      "raw_alias_examples": "Accepting New Patients|Accept New Patients|New Patients|Accepting Patients|ANP Indicator",
+      "transformation_rule": "Normalize configured yes/no values"
+    },
+    {
+      "standardized_col_name": "PROVIDER_LOCATION_ID",
+      "lob_target": "LocationID",
+      "domain": "Provider Location",
+      "data_type": "string",
+      "raw_alias_examples": "Location ID|Provider Location ID|Service Location ID|Practice Location ID",
+      "transformation_rule": "Trim; preserve leading zeros"
+    },
+    {
+      "standardized_col_name": "PROVIDER_ADDRESS_TYPE",
+      "lob_target": "AddressType",
+      "domain": "Provider Location",
+      "data_type": "string",
+      "raw_alias_examples": "Address Type|Provider Address Type|Location Type|Service Address Type",
+      "transformation_rule": "Normalize configured values only"
+    },
+    {
+      "standardized_col_name": "PROVIDER_ADDRESS_LINE_1",
+      "lob_target": "AddressLine1",
+      "domain": "Provider Location",
+      "data_type": "string",
+      "raw_alias_examples": "Address 1|Address Line 1|Provider Address 1|Service Address 1|Practice Address 1|Street 1",
+      "transformation_rule": "Trim whitespace"
+    },
+    {
+      "standardized_col_name": "PROVIDER_ADDRESS_LINE_2",
+      "lob_target": "AddressLine2",
+      "domain": "Provider Location",
+      "data_type": "string",
+      "raw_alias_examples": "Address 2|Address Line 2|Provider Address 2|Service Address 2|Practice Address 2|Street 2",
+      "transformation_rule": "Trim whitespace"
+    },
+    {
+      "standardized_col_name": "PROVIDER_CITY",
+      "lob_target": "City",
+      "domain": "Provider Location",
+      "data_type": "string",
+      "raw_alias_examples": "City|Provider City|Service City|Practice City",
+      "transformation_rule": "Trim whitespace"
+    },
+    {
+      "standardized_col_name": "PROVIDER_STATE",
+      "lob_target": "State",
+      "domain": "Provider Location",
+      "data_type": "string",
+      "raw_alias_examples": "State|Provider State|Service State|Practice State|State Code",
+      "transformation_rule": "Normalize to configured state representation"
+    },
+    {
+      "standardized_col_name": "PROVIDER_ZIP_CODE",
+      "lob_target": "ZipCode",
+      "domain": "Provider Location",
+      "data_type": "string",
+      "raw_alias_examples": "Zip|ZIP Code|Postal Code|Provider Zip|Service Zip|Practice Zip",
+      "transformation_rule": "Preserve leading zeros; normalize ZIP/ZIP+4 only if configured"
+    },
+    {
+      "standardized_col_name": "PROVIDER_COUNTY_CODE",
+      "lob_target": "CountyCode",
+      "domain": "Provider Location",
+      "data_type": "string",
+      "raw_alias_examples": "County Code|Provider County|County|Service County Code",
+      "transformation_rule": "Trim; preserve leading zeros"
+    },
+    {
+      "standardized_col_name": "PROVIDER_PHONE_NUMBER",
+      "lob_target": "Phone",
+      "domain": "Provider Contact",
+      "data_type": "string",
+      "raw_alias_examples": "Phone|Phone Number|Provider Phone|Telephone|Service Phone|Practice Phone",
+      "transformation_rule": "Normalize punctuation only if configured; preserve extension separately if unsupported"
+    },
+    {
+      "standardized_col_name": "PROVIDER_FAX_NUMBER",
+      "lob_target": "Fax",
+      "domain": "Provider Contact",
+      "data_type": "string",
+      "raw_alias_examples": "Fax|Fax Number|Provider Fax|Service Fax|Practice Fax",
+      "transformation_rule": "Normalize punctuation only if configured"
+    },
+    {
+      "standardized_col_name": "PROVIDER_EMAIL_ADDRESS",
+      "lob_target": "Email",
+      "domain": "Provider Contact",
+      "data_type": "string",
+      "raw_alias_examples": "Email|Email Address|Provider Email|Service Email|Practice Email",
+      "transformation_rule": "Trim; lowercase only if configured"
+    },
+    {
+      "standardized_col_name": "PROVIDER_MEDICAID_EFFECTIVE_DATE",
+      "lob_target": "MedicaidEffectiveDate",
+      "domain": "Medicaid Enrollment",
+      "data_type": "date",
+      "raw_alias_examples": "Medicaid Effective Date|Medicaid Eff Date|Enrollment Effective Date|Provider Effective Date|Eff Date",
+      "transformation_rule": "Normalize to configured output date format"
+    },
+    {
+      "standardized_col_name": "PROVIDER_MEDICAID_END_DATE",
+      "lob_target": "MedicaidEndDate",
+      "domain": "Medicaid Enrollment",
+      "data_type": "date",
+      "raw_alias_examples": "Medicaid End Date|Medicaid Term Date|Enrollment End Date|Provider Termination Date|Term Date|End Date",
+      "transformation_rule": "Normalize to configured output date format"
+    },
+    {
+      "standardized_col_name": "PROVIDER_MEDICAID_ENROLLMENT_STATUS",
+      "lob_target": "EnrollmentStatus",
+      "domain": "Medicaid Enrollment",
+      "data_type": "string",
+      "raw_alias_examples": "Enrollment Status|Medicaid Enrollment Status|Provider Status|Medicaid Status",
+      "transformation_rule": "Normalize only through configured status map"
+    },
+    {
+      "standardized_col_name": "PROVIDER_ENROLLMENT_APPLICATION_DATE",
+      "lob_target": "ApplicationDate",
+      "domain": "Medicaid Enrollment",
+      "data_type": "date",
+      "raw_alias_examples": "Application Date|Enrollment Application Date|Medicaid Application Date|Provider Application Date",
+      "transformation_rule": "Normalize to configured output date format"
+    }
+  ],
+  "fixtures": [
+    {
+      "scenario": "baseline",
+      "filename": "MEDICAID_TX_R1001_Aetna_20261001T090000.xlsx",
+      "row_count": 45,
+      "sha256": "fd3c7f7e5cfdf1b9e8155319c2a42a42c889fb4eb94826804460cffd7ebdde81",
+      "columns": [
+        {
+          "raw_col": "NPI",
+          "standardized_col_name": "PROVIDER_NPI",
+          "lob_target": "NPI"
+        },
+        {
+          "raw_col": "Medicaid Provider ID",
+          "standardized_col_name": "PROVIDER_MEDICAID_ID",
+          "lob_target": "MedicaidProviderID"
+        },
+        {
+          "raw_col": "Provider Type",
+          "standardized_col_name": "PROVIDER_ENTITY_TYPE",
+          "lob_target": "ProviderType"
+        },
+        {
+          "raw_col": "Provider First Name",
+          "standardized_col_name": "PROVIDER_FIRST_NAME",
+          "lob_target": "FirstName"
+        },
+        {
+          "raw_col": "Provider Middle Name",
+          "standardized_col_name": "PROVIDER_MIDDLE_NAME",
+          "lob_target": "MiddleName"
+        },
+        {
+          "raw_col": "Provider Last Name",
+          "standardized_col_name": "PROVIDER_LAST_NAME",
+          "lob_target": "LastName"
+        },
+        {
+          "raw_col": "Credentials",
+          "standardized_col_name": "PROVIDER_CREDENTIALS",
+          "lob_target": "Credentials"
+        },
+        {
+          "raw_col": "Organization Name",
+          "standardized_col_name": "PROVIDER_ORGANIZATION_NAME",
+          "lob_target": "OrganizationName"
+        },
+        {
+          "raw_col": "Tax ID",
+          "standardized_col_name": "PROVIDER_TAX_ID",
+          "lob_target": "TaxID"
+        },
+        {
+          "raw_col": "Gender",
+          "standardized_col_name": "PROVIDER_SEX",
+          "lob_target": "Gender"
+        },
+        {
+          "raw_col": "Taxonomy Code",
+          "standardized_col_name": "PROVIDER_TAXONOMY_CODE",
+          "lob_target": "TaxonomyCode"
+        },
+        {
+          "raw_col": "Specialty",
+          "standardized_col_name": "PROVIDER_SPECIALTY",
+          "lob_target": "Specialty"
+        },
+        {
+          "raw_col": "Accepting New Patients",
+          "standardized_col_name": "ACCEPTING_NEW_PATIENTS_INDICATOR",
+          "lob_target": "AcceptingNewPatients"
+        },
+        {
+          "raw_col": "Location ID",
+          "standardized_col_name": "PROVIDER_LOCATION_ID",
+          "lob_target": "LocationID"
+        },
+        {
+          "raw_col": "Address Type",
+          "standardized_col_name": "PROVIDER_ADDRESS_TYPE",
+          "lob_target": "AddressType"
+        },
+        {
+          "raw_col": "Address Line 1",
+          "standardized_col_name": "PROVIDER_ADDRESS_LINE_1",
+          "lob_target": "AddressLine1"
+        },
+        {
+          "raw_col": "Address Line 2",
+          "standardized_col_name": "PROVIDER_ADDRESS_LINE_2",
+          "lob_target": "AddressLine2"
+        },
+        {
+          "raw_col": "City",
+          "standardized_col_name": "PROVIDER_CITY",
+          "lob_target": "City"
+        },
+        {
+          "raw_col": "State",
+          "standardized_col_name": "PROVIDER_STATE",
+          "lob_target": "State"
+        },
+        {
+          "raw_col": "Zip",
+          "standardized_col_name": "PROVIDER_ZIP_CODE",
+          "lob_target": "ZipCode"
+        },
+        {
+          "raw_col": "County Code",
+          "standardized_col_name": "PROVIDER_COUNTY_CODE",
+          "lob_target": "CountyCode"
+        },
+        {
+          "raw_col": "Phone",
+          "standardized_col_name": "PROVIDER_PHONE_NUMBER",
+          "lob_target": "Phone"
+        },
+        {
+          "raw_col": "Fax",
+          "standardized_col_name": "PROVIDER_FAX_NUMBER",
+          "lob_target": "Fax"
+        },
+        {
+          "raw_col": "Email",
+          "standardized_col_name": "PROVIDER_EMAIL_ADDRESS",
+          "lob_target": "Email"
+        },
+        {
+          "raw_col": "Medicaid Effective Date",
+          "standardized_col_name": "PROVIDER_MEDICAID_EFFECTIVE_DATE",
+          "lob_target": "MedicaidEffectiveDate"
+        },
+        {
+          "raw_col": "Medicaid End Date",
+          "standardized_col_name": "PROVIDER_MEDICAID_END_DATE",
+          "lob_target": "MedicaidEndDate"
+        },
+        {
+          "raw_col": "Enrollment Status",
+          "standardized_col_name": "PROVIDER_MEDICAID_ENROLLMENT_STATUS",
+          "lob_target": "EnrollmentStatus"
+        },
+        {
+          "raw_col": "Application Date",
+          "standardized_col_name": "PROVIDER_ENROLLMENT_APPLICATION_DATE",
+          "lob_target": "ApplicationDate"
+        }
+      ]
+    },
+    {
+      "scenario": "tier_0",
+      "filename": "MEDICAID_FL_R9001_Molina_20261015T090000.xlsx",
+      "row_count": 45,
+      "sha256": "4454d42a2a8d87a39b49374c2e7445028c07d8d45a473e8f503defb4aead88b6",
+      "columns": [
+        {
+          "raw_col": "NPI",
+          "standardized_col_name": "PROVIDER_NPI",
+          "lob_target": "NPI"
+        },
+        {
+          "raw_col": "Medicaid Provider ID",
+          "standardized_col_name": "PROVIDER_MEDICAID_ID",
+          "lob_target": "MedicaidProviderID"
+        },
+        {
+          "raw_col": "Provider Type",
+          "standardized_col_name": "PROVIDER_ENTITY_TYPE",
+          "lob_target": "ProviderType"
+        },
+        {
+          "raw_col": "Provider First Name",
+          "standardized_col_name": "PROVIDER_FIRST_NAME",
+          "lob_target": "FirstName"
+        },
+        {
+          "raw_col": "Provider Middle Name",
+          "standardized_col_name": "PROVIDER_MIDDLE_NAME",
+          "lob_target": "MiddleName"
+        },
+        {
+          "raw_col": "Provider Last Name",
+          "standardized_col_name": "PROVIDER_LAST_NAME",
+          "lob_target": "LastName"
+        },
+        {
+          "raw_col": "Credentials",
+          "standardized_col_name": "PROVIDER_CREDENTIALS",
+          "lob_target": "Credentials"
+        },
+        {
+          "raw_col": "Organization Name",
+          "standardized_col_name": "PROVIDER_ORGANIZATION_NAME",
+          "lob_target": "OrganizationName"
+        },
+        {
+          "raw_col": "Tax ID",
+          "standardized_col_name": "PROVIDER_TAX_ID",
+          "lob_target": "TaxID"
+        },
+        {
+          "raw_col": "Gender",
+          "standardized_col_name": "PROVIDER_SEX",
+          "lob_target": "Gender"
+        },
+        {
+          "raw_col": "Taxonomy Code",
+          "standardized_col_name": "PROVIDER_TAXONOMY_CODE",
+          "lob_target": "TaxonomyCode"
+        },
+        {
+          "raw_col": "Specialty",
+          "standardized_col_name": "PROVIDER_SPECIALTY",
+          "lob_target": "Specialty"
+        },
+        {
+          "raw_col": "Accepting New Patients",
+          "standardized_col_name": "ACCEPTING_NEW_PATIENTS_INDICATOR",
+          "lob_target": "AcceptingNewPatients"
+        },
+        {
+          "raw_col": "Location ID",
+          "standardized_col_name": "PROVIDER_LOCATION_ID",
+          "lob_target": "LocationID"
+        },
+        {
+          "raw_col": "Address Type",
+          "standardized_col_name": "PROVIDER_ADDRESS_TYPE",
+          "lob_target": "AddressType"
+        },
+        {
+          "raw_col": "Address Line 1",
+          "standardized_col_name": "PROVIDER_ADDRESS_LINE_1",
+          "lob_target": "AddressLine1"
+        },
+        {
+          "raw_col": "Address Line 2",
+          "standardized_col_name": "PROVIDER_ADDRESS_LINE_2",
+          "lob_target": "AddressLine2"
+        },
+        {
+          "raw_col": "City",
+          "standardized_col_name": "PROVIDER_CITY",
+          "lob_target": "City"
+        },
+        {
+          "raw_col": "State",
+          "standardized_col_name": "PROVIDER_STATE",
+          "lob_target": "State"
+        },
+        {
+          "raw_col": "Zip",
+          "standardized_col_name": "PROVIDER_ZIP_CODE",
+          "lob_target": "ZipCode"
+        },
+        {
+          "raw_col": "County Code",
+          "standardized_col_name": "PROVIDER_COUNTY_CODE",
+          "lob_target": "CountyCode"
+        },
+        {
+          "raw_col": "Phone",
+          "standardized_col_name": "PROVIDER_PHONE_NUMBER",
+          "lob_target": "Phone"
+        },
+        {
+          "raw_col": "Fax",
+          "standardized_col_name": "PROVIDER_FAX_NUMBER",
+          "lob_target": "Fax"
+        },
+        {
+          "raw_col": "Email",
+          "standardized_col_name": "PROVIDER_EMAIL_ADDRESS",
+          "lob_target": "Email"
+        },
+        {
+          "raw_col": "Medicaid Effective Date",
+          "standardized_col_name": "PROVIDER_MEDICAID_EFFECTIVE_DATE",
+          "lob_target": "MedicaidEffectiveDate"
+        },
+        {
+          "raw_col": "Medicaid End Date",
+          "standardized_col_name": "PROVIDER_MEDICAID_END_DATE",
+          "lob_target": "MedicaidEndDate"
+        },
+        {
+          "raw_col": "Enrollment Status",
+          "standardized_col_name": "PROVIDER_MEDICAID_ENROLLMENT_STATUS",
+          "lob_target": "EnrollmentStatus"
+        },
+        {
+          "raw_col": "Application Date",
+          "standardized_col_name": "PROVIDER_ENROLLMENT_APPLICATION_DATE",
+          "lob_target": "ApplicationDate"
+        }
+      ]
+    },
+    {
+      "scenario": "tier_1",
+      "filename": "MEDICAID_TX_R1001_Aetna_20261020T090000.xlsx",
+      "row_count": 45,
+      "sha256": "a99e0121863bbb2b269e0734a5c288921f43129c61c4f61d0889883cf069b155",
+      "columns": [
+        {
+          "raw_col": "Application Date",
+          "standardized_col_name": "PROVIDER_ENROLLMENT_APPLICATION_DATE",
+          "lob_target": "ApplicationDate"
+        },
+        {
+          "raw_col": "Enrollment Status",
+          "standardized_col_name": "PROVIDER_MEDICAID_ENROLLMENT_STATUS",
+          "lob_target": "EnrollmentStatus"
+        },
+        {
+          "raw_col": "Medicaid End Date",
+          "standardized_col_name": "PROVIDER_MEDICAID_END_DATE",
+          "lob_target": "MedicaidEndDate"
+        },
+        {
+          "raw_col": "Medicaid Effective Date",
+          "standardized_col_name": "PROVIDER_MEDICAID_EFFECTIVE_DATE",
+          "lob_target": "MedicaidEffectiveDate"
+        },
+        {
+          "raw_col": "Email",
+          "standardized_col_name": "PROVIDER_EMAIL_ADDRESS",
+          "lob_target": "Email"
+        },
+        {
+          "raw_col": "Phone",
+          "standardized_col_name": "PROVIDER_PHONE_NUMBER",
+          "lob_target": "Phone"
+        },
+        {
+          "raw_col": "County Code",
+          "standardized_col_name": "PROVIDER_COUNTY_CODE",
+          "lob_target": "CountyCode"
+        },
+        {
+          "raw_col": "Zip",
+          "standardized_col_name": "PROVIDER_ZIP_CODE",
+          "lob_target": "ZipCode"
+        },
+        {
+          "raw_col": "State",
+          "standardized_col_name": "PROVIDER_STATE",
+          "lob_target": "State"
+        },
+        {
+          "raw_col": "City",
+          "standardized_col_name": "PROVIDER_CITY",
+          "lob_target": "City"
+        },
+        {
+          "raw_col": "Address Line 2",
+          "standardized_col_name": "PROVIDER_ADDRESS_LINE_2",
+          "lob_target": "AddressLine2"
+        },
+        {
+          "raw_col": "Address Line 1",
+          "standardized_col_name": "PROVIDER_ADDRESS_LINE_1",
+          "lob_target": "AddressLine1"
+        },
+        {
+          "raw_col": "Address Type",
+          "standardized_col_name": "PROVIDER_ADDRESS_TYPE",
+          "lob_target": "AddressType"
+        },
+        {
+          "raw_col": "Location ID",
+          "standardized_col_name": "PROVIDER_LOCATION_ID",
+          "lob_target": "LocationID"
+        },
+        {
+          "raw_col": "Accepting New Patients",
+          "standardized_col_name": "ACCEPTING_NEW_PATIENTS_INDICATOR",
+          "lob_target": "AcceptingNewPatients"
+        },
+        {
+          "raw_col": "Specialty",
+          "standardized_col_name": "PROVIDER_SPECIALTY",
+          "lob_target": "Specialty"
+        },
+        {
+          "raw_col": "Taxonomy Code",
+          "standardized_col_name": "PROVIDER_TAXONOMY_CODE",
+          "lob_target": "TaxonomyCode"
+        },
+        {
+          "raw_col": "Gender",
+          "standardized_col_name": "PROVIDER_SEX",
+          "lob_target": "Gender"
+        },
+        {
+          "raw_col": "Tax ID",
+          "standardized_col_name": "PROVIDER_TAX_ID",
+          "lob_target": "TaxID"
+        },
+        {
+          "raw_col": "Organization Name",
+          "standardized_col_name": "PROVIDER_ORGANIZATION_NAME",
+          "lob_target": "OrganizationName"
+        },
+        {
+          "raw_col": "Credentials",
+          "standardized_col_name": "PROVIDER_CREDENTIALS",
+          "lob_target": "Credentials"
+        },
+        {
+          "raw_col": "Provider Last Name",
+          "standardized_col_name": "PROVIDER_LAST_NAME",
+          "lob_target": "LastName"
+        },
+        {
+          "raw_col": "Provider Middle Name",
+          "standardized_col_name": "PROVIDER_MIDDLE_NAME",
+          "lob_target": "MiddleName"
+        },
+        {
+          "raw_col": "Provider First Name",
+          "standardized_col_name": "PROVIDER_FIRST_NAME",
+          "lob_target": "FirstName"
+        },
+        {
+          "raw_col": "Provider Type",
+          "standardized_col_name": "PROVIDER_ENTITY_TYPE",
+          "lob_target": "ProviderType"
+        },
+        {
+          "raw_col": "Medicaid Provider ID",
+          "standardized_col_name": "PROVIDER_MEDICAID_ID",
+          "lob_target": "MedicaidProviderID"
+        },
+        {
+          "raw_col": "NPI",
+          "standardized_col_name": "PROVIDER_NPI",
+          "lob_target": "NPI"
+        },
+        {
+          "raw_col": "Vendor_Comments",
+          "standardized_col_name": null,
+          "lob_target": null
+        }
+      ]
+    },
+    {
+      "scenario": "tier_2",
+      "filename": "MEDICAID_OH_R8001_CareSource_20261021T090000.xlsx",
+      "row_count": 45,
+      "sha256": "3dc30a2bcd5cbebcdf96369940b59067845cdb5420a9cf881dd35a442c60a384",
+      "columns": [
+        {
+          "raw_col": "Taxonomy Code",
+          "standardized_col_name": "PROVIDER_TAXONOMY_CODE",
+          "lob_target": "TaxonomyCode"
+        },
+        {
+          "raw_col": "Specialty",
+          "standardized_col_name": "PROVIDER_SPECIALTY",
+          "lob_target": "Specialty"
+        },
+        {
+          "raw_col": "Accepting New Patients",
+          "standardized_col_name": "ACCEPTING_NEW_PATIENTS_INDICATOR",
+          "lob_target": "AcceptingNewPatients"
+        },
+        {
+          "raw_col": "Location ID",
+          "standardized_col_name": "PROVIDER_LOCATION_ID",
+          "lob_target": "LocationID"
+        },
+        {
+          "raw_col": "Address Type",
+          "standardized_col_name": "PROVIDER_ADDRESS_TYPE",
+          "lob_target": "AddressType"
+        },
+        {
+          "raw_col": "Address Line 1",
+          "standardized_col_name": "PROVIDER_ADDRESS_LINE_1",
+          "lob_target": "AddressLine1"
+        },
+        {
+          "raw_col": "Address Line 2",
+          "standardized_col_name": "PROVIDER_ADDRESS_LINE_2",
+          "lob_target": "AddressLine2"
+        },
+        {
+          "raw_col": "City",
+          "standardized_col_name": "PROVIDER_CITY",
+          "lob_target": "City"
+        },
+        {
+          "raw_col": "State",
+          "standardized_col_name": "PROVIDER_STATE",
+          "lob_target": "State"
+        },
+        {
+          "raw_col": "Zip",
+          "standardized_col_name": "PROVIDER_ZIP_CODE",
+          "lob_target": "ZipCode"
+        },
+        {
+          "raw_col": "County Code",
+          "standardized_col_name": "PROVIDER_COUNTY_CODE",
+          "lob_target": "CountyCode"
+        },
+        {
+          "raw_col": "Phone",
+          "standardized_col_name": "PROVIDER_PHONE_NUMBER",
+          "lob_target": "Phone"
+        },
+        {
+          "raw_col": "Fax",
+          "standardized_col_name": "PROVIDER_FAX_NUMBER",
+          "lob_target": "Fax"
+        },
+        {
+          "raw_col": "Email",
+          "standardized_col_name": "PROVIDER_EMAIL_ADDRESS",
+          "lob_target": "Email"
+        },
+        {
+          "raw_col": "Medicaid Effective Date",
+          "standardized_col_name": "PROVIDER_MEDICAID_EFFECTIVE_DATE",
+          "lob_target": "MedicaidEffectiveDate"
+        },
+        {
+          "raw_col": "Medicaid End Date",
+          "standardized_col_name": "PROVIDER_MEDICAID_END_DATE",
+          "lob_target": "MedicaidEndDate"
+        },
+        {
+          "raw_col": "Enrollment Status",
+          "standardized_col_name": "PROVIDER_MEDICAID_ENROLLMENT_STATUS",
+          "lob_target": "EnrollmentStatus"
+        },
+        {
+          "raw_col": "Application Date",
+          "standardized_col_name": "PROVIDER_ENROLLMENT_APPLICATION_DATE",
+          "lob_target": "ApplicationDate"
+        },
+        {
+          "raw_col": "NPI",
+          "standardized_col_name": "PROVIDER_NPI",
+          "lob_target": "NPI"
+        },
+        {
+          "raw_col": "Medicaid Provider ID",
+          "standardized_col_name": "PROVIDER_MEDICAID_ID",
+          "lob_target": "MedicaidProviderID"
+        },
+        {
+          "raw_col": "Provider Type",
+          "standardized_col_name": "PROVIDER_ENTITY_TYPE",
+          "lob_target": "ProviderType"
+        },
+        {
+          "raw_col": "Provider First Name",
+          "standardized_col_name": "PROVIDER_FIRST_NAME",
+          "lob_target": "FirstName"
+        },
+        {
+          "raw_col": "Provider Middle Name",
+          "standardized_col_name": "PROVIDER_MIDDLE_NAME",
+          "lob_target": "MiddleName"
+        },
+        {
+          "raw_col": "Provider Last Name",
+          "standardized_col_name": "PROVIDER_LAST_NAME",
+          "lob_target": "LastName"
+        },
+        {
+          "raw_col": "Credentials",
+          "standardized_col_name": "PROVIDER_CREDENTIALS",
+          "lob_target": "Credentials"
+        },
+        {
+          "raw_col": "Organization Name",
+          "standardized_col_name": "PROVIDER_ORGANIZATION_NAME",
+          "lob_target": "OrganizationName"
+        },
+        {
+          "raw_col": "Tax ID",
+          "standardized_col_name": "PROVIDER_TAX_ID",
+          "lob_target": "TaxID"
+        },
+        {
+          "raw_col": "Gender",
+          "standardized_col_name": "PROVIDER_SEX",
+          "lob_target": "Gender"
+        },
+        {
+          "raw_col": "Vendor_Comments",
+          "standardized_col_name": null,
+          "lob_target": null
+        }
+      ]
+    },
+    {
+      "scenario": "tier_3",
+      "filename": "MEDICAID_CA_R7001_HealthNet_20261022T090000.xlsx",
+      "row_count": 45,
+      "sha256": "dfbd8eb1b4887fd16e19f03b1173ca37463e3f255a877a4ea4216a8449f97714",
+      "columns": [
+        {
+          "raw_col": "Npi Type 1",
+          "standardized_col_name": "PROVIDER_NPI",
+          "lob_target": "NPI"
+        },
+        {
+          "raw_col": "Prov FName",
+          "standardized_col_name": "PROVIDER_FIRST_NAME",
+          "lob_target": "FirstName"
+        },
+        {
+          "raw_col": "Prov LName",
+          "standardized_col_name": "PROVIDER_LAST_NAME",
+          "lob_target": "LastName"
+        },
+        {
+          "raw_col": "Primary Taxonomy",
+          "standardized_col_name": "PROVIDER_TAXONOMY_CODE",
+          "lob_target": "TaxonomyCode"
+        },
+        {
+          "raw_col": "Practice Zip",
+          "standardized_col_name": "PROVIDER_ZIP_CODE",
+          "lob_target": "ZipCode"
+        },
+        {
+          "raw_col": "Source_System",
+          "standardized_col_name": null,
+          "lob_target": null
+        },
+        {
+          "raw_col": "Record_Sequence",
+          "standardized_col_name": null,
+          "lob_target": null
+        }
+      ]
+    },
+    {
+      "scenario": "semantic",
+      "filename": "MEDICAID_NY_R6001_Fidelis_20261023T090000.xlsx",
+      "row_count": 45,
+      "sha256": "82af3b91e23a0ffdc74eec16944737540ea3d339c71dae39e45c602b2a300d69",
+      "columns": [
+        {
+          "raw_col": "National Prov Identifier",
+          "standardized_col_name": "PROVIDER_NPI",
+          "lob_target": "NPI"
+        },
+        {
+          "raw_col": "Servicing Provider Given Name",
+          "standardized_col_name": "PROVIDER_FIRST_NAME",
+          "lob_target": "FirstName"
+        },
+        {
+          "raw_col": "Provider Practice Postal",
+          "standardized_col_name": "PROVIDER_ZIP_CODE",
+          "lob_target": "ZipCode"
+        },
+        {
+          "raw_col": "Medicaid Participation Begin Dt",
+          "standardized_col_name": "PROVIDER_MEDICAID_EFFECTIVE_DATE",
+          "lob_target": "MedicaidEffectiveDate"
+        }
+      ]
+    },
+    {
+      "scenario": "no_mapping",
+      "filename": "MEDICAID_TX_R5001_Aetna_20261024T090000.xlsx",
+      "row_count": 45,
+      "sha256": "31f756bddb37d046fd269eba3c632747b612a77cbc043fa26f7461a3f66c6ace",
+      "columns": [
+        {
+          "raw_col": "Vendor_Comments",
+          "standardized_col_name": null,
+          "lob_target": null
+        },
+        {
+          "raw_col": "Internal_Load_Batch",
+          "standardized_col_name": null,
+          "lob_target": null
+        },
+        {
+          "raw_col": "Source_Record_Hash",
+          "standardized_col_name": null,
+          "lob_target": null
+        },
+        {
+          "raw_col": "Upload_Timestamp",
+          "standardized_col_name": null,
+          "lob_target": null
+        },
+        {
+          "raw_col": "Source_File_Row_Number",
+          "standardized_col_name": null,
+          "lob_target": null
+        }
+      ]
+    }
+  ]
+}

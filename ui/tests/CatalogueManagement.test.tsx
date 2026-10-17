@@ -1,0 +1,174 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, expect, it, vi } from 'vitest';
+import CatalogueManagement from '../src/CatalogueManagement';
+import type { ManagedColumn } from '../src/catalogueApi';
+
+const column: ManagedColumn = {
+  canonical_id: 'test.member', canonical_name: 'TEST_MEMBER', description: 'Synthetic definition', domain: 'Member',
+  data_type: 'string', active: true, is_synthetic: false, created_at: '', updated_at: '', business_definition: '',
+  aliases: ['test member alias'], abbreviations: ['TMA'], negative_keywords: [], example_values: [],
+  valid_lob_target_ids: [], alias_records: [
+    { alias_text: 'test member alias', alias_type: 'alias', active: true },
+    { alias_text: 'TMA', alias_type: 'abbreviation', active: true },
+  ],
+};
+const lob = { lob_target_id: 'test.lob', lob_target_name: 'Test LOB', lob: 'Test', entity: null, state: null, active: true };
+const version = { catalogue_version_id: 'v1', version_number: 1, snapshot_hash: 'a'.repeat(64), change_summary: 'Baseline', created_at: '2026-10-16T00:00:00' };
+const respond = (value: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(value), { status }));
+let records: ManagedColumn[];
+
+beforeEach(() => {
+  records = structuredClone([column]);
+  vi.stubGlobal('fetch', vi.fn((input: string, options?: RequestInit) => {
+    const url = new URL(input, 'http://localhost');
+    if (options?.method && options.method !== 'GET') return respond({ version });
+    if (url.pathname.endsWith('/catalogue/version')) return respond(version);
+    if (url.pathname.endsWith('/catalogue/versions')) return respond([version]);
+    if (url.pathname.endsWith('/catalogue/versions/v1')) return respond({ ...version, snapshot_json: '{"canonical_columns":[]}' });
+    if (url.pathname.endsWith('/lob-targets')) return respond([lob]);
+    if (url.pathname.endsWith('/canonical-columns')) return respond(records.filter(item => {
+      const q = url.searchParams.get('q')?.toLowerCase() ?? '';
+      return `${item.canonical_id} ${item.canonical_name} ${item.aliases}`.toLowerCase().includes(q);
+    }));
+    return respond({});
+  }));
+});
+
+async function ready() {
+  render(<CatalogueManagement />);
+  await screen.findByText('TEST_MEMBER');
+}
+
+it('renders managed records and searches by ID, name and alias through SQL API parameters', async () => {
+  await ready();
+  expect(screen.getByText('Version 1')).toBeVisible();
+  for (const text of ['test.member', 'TEST_MEMBER', 'test member alias']) {
+    await userEvent.clear(screen.getByLabelText('Search catalogue'));
+    await userEvent.type(screen.getByLabelText('Search catalogue'), text);
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => new URL(String(url), 'http://localhost').searchParams.get('q') === text)).toBe(true));
+    expect(await screen.findByText('TEST_MEMBER')).toBeVisible();
+  }
+});
+
+it('sends domain, data type, active and applicability filters, and supports sorting', async () => {
+  await ready();
+  await userEvent.type(screen.getByLabelText('Domain filter'), 'Member');
+  await userEvent.selectOptions(screen.getByLabelText('Data type filter'), 'string');
+  await userEvent.selectOptions(screen.getByLabelText('Active filter'), 'true');
+  await userEvent.selectOptions(screen.getByLabelText('LOB applicability filter'), 'test.lob');
+  await userEvent.selectOptions(screen.getByLabelText('Sort catalogue'), 'domain');
+  await userEvent.click(screen.getByRole('button', { name: 'Ascending' }));
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('active=true&domain=Member&data_type=string&lob=test.lob'))).toBe(true));
+  expect(screen.getByRole('button', { name: 'Descending' })).toBeVisible();
+});
+
+it('creates a canonical with metadata, alias, abbreviation and LOB applicability', async () => {
+  await ready();
+  await userEvent.click(screen.getByRole('button', { name: 'Add Canonical Column' }));
+  const form = within(screen.getByRole('form', { name: 'Canonical editor' }));
+  await userEvent.type(form.getByLabelText('Canonical ID'), 'test.new');
+  await userEvent.type(form.getByLabelText('Canonical Name'), 'NEW');
+  await userEvent.type(form.getByLabelText('Domain'), 'Coverage');
+  await userEvent.selectOptions(form.getByLabelText('Data Type'), 'date');
+  await userEvent.type(form.getByLabelText('Business Definition'), 'A synthetic date');
+  await userEvent.type(form.getByLabelText('Negative keywords (one per line)'), 'term\nend');
+  await userEvent.type(form.getByLabelText('Synthetic example values (one per line)'), '2000-01-01');
+  await userEvent.click(form.getByRole('button', { name: 'Add alias or abbreviation' }));
+  await userEvent.type(form.getByLabelText('Alias text 1'), 'new_date');
+  await userEvent.click(form.getByRole('button', { name: 'Add alias or abbreviation' }));
+  await userEvent.type(form.getByLabelText('Alias text 2'), 'ND');
+  await userEvent.selectOptions(form.getByLabelText('Alias type 2'), 'abbreviation');
+  await userEvent.click(form.getByLabelText(/Test LOB/));
+  await userEvent.click(form.getByRole('button', { name: 'Save canonical' }));
+  await screen.findByText(/Configuration saved/);
+  const call = vi.mocked(fetch).mock.calls.find(([, options]) => options?.method === 'POST');
+  const body = JSON.parse(String(call?.[1]?.body));
+  expect(body).toMatchObject({ canonical_id: 'test.new', data_type: 'date', negative_keywords: ['term', 'end'], example_values: ['2000-01-01'], valid_lob_target_ids: ['test.lob'] });
+  expect(body.alias_records[1].alias_type).toBe('abbreviation');
+  expect(body).not.toHaveProperty('catalogue_version_id');
+});
+
+it('keeps IDs immutable, edits metadata and soft-deactivates/reactivates aliases', async () => {
+  records[0].alias_records[0] = { ...records[0].alias_records[0], alias_id: 'server-owned' } as typeof records[0]['alias_records'][number];
+  await ready();
+  await userEvent.click(screen.getByRole('button', { name: 'Edit test.member' }));
+  const form = within(screen.getByRole('form', { name: 'Canonical editor' }));
+  expect(form.getByLabelText('Canonical ID')).toHaveAttribute('readonly');
+  await userEvent.click(form.getByLabelText('Alias active 1'));
+  await userEvent.click(form.getByLabelText('Alias active 2'));
+  await userEvent.click(form.getByLabelText('Alias active 2'));
+  await userEvent.type(form.getByLabelText('Description'), ' edited');
+  await userEvent.click(form.getByRole('button', { name: 'Save canonical' }));
+  await screen.findByText(/Configuration saved/);
+  const body = JSON.parse(String(vi.mocked(fetch).mock.calls.find(([, options]) => options?.method === 'PUT')?.[1]?.body));
+  expect(body.alias_records[0]).toEqual({ alias_text: 'test member alias', alias_type: 'alias', active: false });
+  expect(body.alias_records[1].active).toBe(true);
+});
+
+it('supports canonical activation controls', async () => {
+  await ready();
+  await userEvent.click(screen.getByRole('button', { name: 'Deactivate test.member' }));
+  await screen.findByText('Canonical activation updated.');
+  expect(vi.mocked(fetch).mock.calls.some(([url, options]) => String(url).endsWith('test.member/deactivate') && options?.method === 'POST')).toBe(true);
+  records[0].active = false;
+  await userEvent.type(screen.getByLabelText('Search catalogue'), 'test');
+  await userEvent.click(await screen.findByRole('button', { name: 'Reactivate test.member' }));
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('test.member/activate'))).toBe(true));
+});
+
+it('creates and edits LOB targets with immutable ID', async () => {
+  await ready();
+  await userEvent.click(screen.getByRole('button', { name: 'LOB targets' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Add LOB Target' }));
+  const form = within(screen.getByRole('form', { name: 'LOB target editor' }));
+  await userEvent.type(form.getByLabelText('LOB Target ID'), 'test.newlob');
+  await userEvent.type(form.getByLabelText('LOB Target Name'), 'New target');
+  await userEvent.type(form.getByLabelText('LOB', { exact: true }), 'Demographics');
+  await userEvent.click(form.getByRole('button', { name: 'Save LOB target' }));
+  await screen.findByText(/Configuration saved/);
+  expect(vi.mocked(fetch).mock.calls.some(([url, options]) => String(url) === '/api/lob-targets' && options?.method === 'POST')).toBe(true);
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit test.lob' }));
+  expect(screen.getByLabelText('LOB Target ID')).toHaveAttribute('readonly');
+  await userEvent.type(screen.getByLabelText('Entity'), 'Test entity');
+  await userEvent.click(screen.getByRole('button', { name: 'Save LOB target' }));
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url, options]) => String(url).endsWith('lob-targets/test.lob') && options?.method === 'PUT')).toBe(true));
+});
+
+it('shows immutable version history and snapshot detail', async () => {
+  await ready();
+  await userEvent.click(screen.getByRole('button', { name: 'Version history' }));
+  expect(screen.getByText('Baseline')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'Version 1' }));
+  expect(await screen.findByRole('heading', { name: 'Version 1 snapshot' })).toBeVisible();
+});
+
+it('shows row-level import validation and succeeds on retry', async () => {
+  await ready();
+  const original = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation((url, options) => options?.method === 'POST' && String(url).includes('catalogue/import')
+    ? respond({ detail: [{ row: 2, field: 'data_type', message: 'Unsupported data type.' }] }, 422) : original(url, options));
+  const file = new File(['[]'], 'test.json', { type: 'application/json' });
+  await userEvent.upload(screen.getByLabelText('Catalogue file'), file);
+  fireEvent.submit(screen.getByRole('region', { name: 'Catalogue import' }).querySelector('form')!);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Row 2 data_type: Unsupported data type.');
+  vi.mocked(fetch).mockImplementation(original);
+  await userEvent.selectOptions(screen.getByLabelText('Import format'), 'csv');
+  fireEvent.submit(screen.getByRole('region', { name: 'Catalogue import' }).querySelector('form')!);
+  expect(await screen.findByText('Catalogue import saved atomically.')).toBeVisible();
+});
+
+it('has CSV and JSON exports for canonical and LOB configuration', async () => {
+  await ready();
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  for (const kind of ['canonical', 'lob']) {
+    if (kind === 'lob') await userEvent.click(screen.getByRole('button', { name: 'LOB targets' }));
+    for (const format of ['csv', 'json']) {
+      fireEvent.click(screen.getByRole('button', { name: `Export ${format.toUpperCase()}` }));
+      await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes(`format=${format}&kind=${kind}`))).toBe(true));
+      await screen.findByText(new RegExp(`Exported ${format.toUpperCase()}`));
+    }
+  }
+});

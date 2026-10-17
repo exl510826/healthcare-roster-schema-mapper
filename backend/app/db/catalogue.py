@@ -1,0 +1,543 @@
+"""Transactional managed catalogue queries. All mutations share one database lock."""
+
+import json
+from uuid import uuid4
+
+from fastapi import HTTPException
+
+from app.services.catalogue import invalid, serialize_snapshot
+
+CANONICAL_SQL = """SELECT canonical_id,canonical_name,description,business_definition,domain,
+    default_lob_target_id,
+    data_type,negative_keywords_json,example_values_json,active,is_synthetic,created_at,updated_at
+    FROM agent_mapper.canonical_columns"""
+LOB_SQL = """SELECT lob_target_id,lob_target_name,lob,entity,state,active,is_synthetic,
+    output_schema_id,ordinal_position,output_data_type,
+    created_at,updated_at FROM agent_mapper.lob_targets"""
+
+
+def rows(connection, sql, *parameters):
+    cursor = connection.execute(sql, *parameters)
+    fields = [column[0] for column in cursor.description]
+    return [dict(zip(fields, row, strict=True)) for row in cursor.fetchall()]
+
+
+def lock_catalogue(connection, mode="Exclusive"):
+    connection.execute("SET XACT_ABORT ON;")
+    connection.execute(
+        """
+        DECLARE @result int;
+        EXEC @result=sys.sp_getapplock @Resource=N'agent_mapper_catalogue',
+            @LockMode=?, @LockOwner='Transaction', @LockTimeout=10000;
+        IF @result < 0 THROW 51005, 'Catalogue is busy. Please retry.', 1;
+    """,
+        mode,
+    )
+
+
+def list_lobs(connection, q="", active="all"):
+    return rows(
+        connection,
+        LOB_SQL + " WHERE (?='all' OR active=?) AND "
+        "(?='' OR CHARINDEX(?,lob_target_id+' '+lob_target_name+' '+lob+"
+        "' '+COALESCE(entity,'')+' '+COALESCE(state,''))>0) ORDER BY lob_target_id",
+        active,
+        active == "true",
+        q,
+        q,
+    )
+
+
+def list_canonicals(connection, q="", active="all", domain="", data_type="", lob=""):
+    records = rows(
+        connection,
+        CANONICAL_SQL
+        + """
+        WHERE (?='all' OR active=?) AND (?='' OR domain=?) AND (?='' OR data_type=?)
+        AND (?='' OR CHARINDEX(?,canonical_id+' '+canonical_name+' '+description+' '+domain)>0
+            OR EXISTS (SELECT 1 FROM agent_mapper.canonical_aliases a
+                WHERE a.canonical_id=canonical_columns.canonical_id AND a.active=1
+                AND CHARINDEX(?,a.alias_text+' '+a.normalized_alias)>0))
+        AND (?='' OR NOT EXISTS (SELECT 1 FROM agent_mapper.canonical_lob_applicability p
+            WHERE p.canonical_id=canonical_columns.canonical_id AND p.active=1)
+            OR EXISTS (SELECT 1 FROM agent_mapper.canonical_lob_applicability p
+            WHERE p.canonical_id=canonical_columns.canonical_id AND p.active=1
+            AND p.lob_target_id=?))
+        ORDER BY canonical_id
+    """,
+        active,
+        active == "true",
+        domain,
+        domain,
+        data_type,
+        data_type,
+        q,
+        q,
+        q,
+        lob,
+        lob,
+    )
+    aliases = rows(
+        connection,
+        "SELECT alias_id,canonical_id,alias_text,normalized_alias,alias_type,active "
+        "FROM agent_mapper.canonical_aliases ORDER BY normalized_alias,alias_type",
+    )
+    applicability = rows(
+        connection,
+        "SELECT canonical_id,lob_target_id FROM "
+        "agent_mapper.canonical_lob_applicability WHERE active=1 ORDER BY lob_target_id",
+    )
+    for record in records:
+        record["negative_keywords"] = json.loads(record.pop("negative_keywords_json"))
+        record["example_values"] = json.loads(record.pop("example_values_json"))
+        record["alias_records"] = [
+            {**alias, "alias_id": str(alias["alias_id"]).lower()}
+            for alias in aliases
+            if alias["canonical_id"] == record["canonical_id"]
+        ]
+        for field, kind in [("aliases", "alias"), ("abbreviations", "abbreviation")]:
+            record[field] = [
+                alias["alias_text"]
+                for alias in record["alias_records"]
+                if alias["alias_type"] == kind and alias["active"]
+            ]
+        record["valid_lob_target_ids"] = [
+            pair["lob_target_id"]
+            for pair in applicability
+            if pair["canonical_id"] == record["canonical_id"]
+        ]
+    return records
+
+
+def snapshot(connection):
+    return {
+        "canonical_columns": rows(
+            connection,
+            """SELECT canonical_id,canonical_name,description,
+            business_definition,domain,data_type,negative_keywords_json,example_values_json,active,
+            default_lob_target_id,
+            is_synthetic FROM agent_mapper.canonical_columns""",
+        ),
+        "aliases": rows(
+            connection,
+            "SELECT canonical_id,alias_text,normalized_alias,alias_type,active "
+            "FROM agent_mapper.canonical_aliases",
+        ),
+        "lob_targets": rows(
+            connection,
+            "SELECT lob_target_id,lob_target_name,lob,entity,state,active,"
+            "is_synthetic,output_schema_id,ordinal_position,output_data_type "
+            "FROM agent_mapper.lob_targets",
+        ),
+        "applicability": rows(
+            connection,
+            "SELECT canonical_id,lob_target_id,active FROM "
+            "agent_mapper.canonical_lob_applicability",
+        ),
+        "output_schemas": rows(
+            connection,
+            "SELECT output_schema_id,source_lob,schema_name,"
+            "version,active,is_demo,source_manifest_hash FROM agent_mapper.output_schemas",
+        ),
+        "transformations": rows(
+            connection,
+            "SELECT canonical_id,rule_version,description,rules_json "
+            "FROM agent_mapper.canonical_transformation_rules",
+        ),
+    }
+
+
+def versions(connection, identifier=None, details=False):
+    fields = "catalogue_version_id,version_number,snapshot_hash,change_summary,created_at"
+    if details:
+        fields += ",snapshot_json"
+    result = rows(
+        connection,
+        "SELECT "
+        + fields
+        + " FROM agent_mapper.catalogue_versions"
+        + (" WHERE catalogue_version_id=?" if identifier else "")
+        + " ORDER BY version_number DESC",
+        *([identifier] if identifier else []),
+    )
+    return [
+        {**record, "catalogue_version_id": str(record["catalogue_version_id"]).lower()}
+        for record in result
+    ]
+
+
+def current_version(connection):
+    result = rows(
+        connection,
+        "SELECT TOP(1) catalogue_version_id,version_number,snapshot_hash,"
+        "change_summary,created_at FROM agent_mapper.catalogue_versions ORDER BY "
+        "version_number DESC",
+    )
+    if not result:
+        raise HTTPException(
+            503, "Run the documented database migrations to initialize the catalogue."
+        )
+    return {**result[0], "catalogue_version_id": str(result[0]["catalogue_version_id"]).lower()}
+
+
+def create_version(connection, summary):
+    text, digest = serialize_snapshot(snapshot(connection))
+    latest = versions(connection)
+    if latest and latest[0]["snapshot_hash"] == digest:
+        return latest[0]
+    identifier = str(uuid4())
+    connection.execute(
+        """INSERT INTO agent_mapper.catalogue_versions
+        (catalogue_version_id,version_number,snapshot_json,snapshot_hash,change_summary)
+        VALUES (?,?,?,?,?)""",
+        identifier,
+        latest[0]["version_number"] + 1 if latest else 1,
+        text,
+        digest,
+        summary,
+    )
+    return current_version(connection)
+
+
+def initialize_catalogue(connection):
+    lock_catalogue(connection)
+    version = create_version(connection, "Initial catalogue baseline")
+    connection.execute(
+        "UPDATE agent_mapper.mapping_decisions SET catalogue_version_id=? "
+        "WHERE catalogue_version_id IS NULL",
+        version["catalogue_version_id"],
+    )
+    connection.execute(
+        "ALTER TABLE agent_mapper.mapping_decisions ADD CONSTRAINT "
+        "CK_mapping_catalogue_required CHECK (catalogue_version_id IS NOT NULL)"
+    )
+
+
+def get_record(connection, identifier, kind="canonical"):
+    records = list_canonicals(connection) if kind == "canonical" else list_lobs(connection)
+    key = "canonical_id" if kind == "canonical" else "lob_target_id"
+    found = next(
+        (record for record in records if record[key].casefold() == identifier.casefold()), None
+    )
+    if found is None:
+        raise HTTPException(404, f"{kind} ID was not found.")
+    return found
+
+
+def apply_canonical(connection, record):
+    identifier = record["canonical_id"]
+    validate_frozen_mapping(record, "canonical")
+    existing = rows(
+        connection,
+        "SELECT canonical_id FROM agent_mapper.canonical_columns WHERE canonical_id=?",
+        identifier,
+    )
+    if existing and existing[0]["canonical_id"] != identifier:
+        invalid(
+            [
+                {
+                    "row": 1,
+                    "field": "canonical_id",
+                    "message": "ID spelling is immutable, including letter case.",
+                }
+            ]
+        )
+    fields = (
+        "canonical_name",
+        "description",
+        "business_definition",
+        "domain",
+        "data_type",
+        "negative_keywords_json",
+        "example_values_json",
+        "active",
+        "default_lob_target_id",
+    )
+    values = [
+        record["canonical_name"],
+        record["description"],
+        record["business_definition"],
+        record["domain"],
+        record["data_type"],
+        json.dumps(record["negative_keywords"], ensure_ascii=True),
+        json.dumps(record["example_values"], ensure_ascii=True),
+        record["active"],
+        record.get("default_lob_target_id"),
+    ]
+    if existing:
+        connection.execute(
+            "UPDATE agent_mapper.canonical_columns SET "
+            + ",".join(field + "=?" for field in fields)
+            + ",updated_at=SYSUTCDATETIME() WHERE canonical_id=?",
+            *values,
+            identifier,
+        )
+    else:
+        connection.execute(
+            "INSERT INTO agent_mapper.canonical_columns (canonical_id,"
+            + ",".join(fields)
+            + ") VALUES ("
+            + ",".join("?" for _ in range(len(fields) + 1))
+            + ")",
+            identifier,
+            *values,
+        )
+    previous = rows(
+        connection,
+        "SELECT normalized_alias,alias_type,active FROM agent_mapper.canonical_aliases "
+        "WHERE canonical_id=?",
+        identifier,
+    )
+    desired = {
+        (alias["normalized_alias"].casefold(), alias["alias_type"])
+        for alias in record["alias_records"]
+    }
+    for alias in previous:
+        if (alias["normalized_alias"].casefold(), alias["alias_type"]) not in desired and alias[
+            "active"
+        ]:
+            connection.execute(
+                "UPDATE agent_mapper.canonical_aliases SET active=0,updated_at=SYSUTCDATETIME() "
+                "WHERE canonical_id=? AND normalized_alias=? AND alias_type=?",
+                identifier,
+                alias["normalized_alias"],
+                alias["alias_type"],
+            )
+    for alias in record["alias_records"]:
+        params = (identifier, alias["normalized_alias"], alias["alias_type"])
+        if any(
+            (x["normalized_alias"].casefold(), x["alias_type"])
+            == (alias["normalized_alias"].casefold(), alias["alias_type"])
+            for x in previous
+        ):
+            connection.execute(
+                "UPDATE agent_mapper.canonical_aliases SET "
+                "alias_text=?,active=?,updated_at=SYSUTCDATETIME() "
+                "WHERE canonical_id=? AND normalized_alias=? AND alias_type=?",
+                alias["alias_text"],
+                alias["active"],
+                *params,
+            )
+        else:
+            connection.execute(
+                "INSERT INTO agent_mapper.canonical_aliases "
+                "(alias_id,canonical_id,normalized_alias,alias_type,alias_text,active) "
+                "VALUES (?,?,?,?,?,?)",
+                str(uuid4()),
+                *params,
+                alias["alias_text"],
+                alias["active"],
+            )
+    connection.execute(
+        "UPDATE agent_mapper.canonical_lob_applicability SET "
+        "active=0,updated_at=SYSUTCDATETIME() WHERE canonical_id=? AND active=1",
+        identifier,
+    )
+    for target in record["valid_lob_target_ids"]:
+        connection.execute(
+            "IF EXISTS(SELECT 1 FROM agent_mapper.canonical_lob_applicability WHERE "
+            "canonical_id=? AND lob_target_id=?) "
+            "UPDATE agent_mapper.canonical_lob_applicability SET "
+            "active=1,updated_at=SYSUTCDATETIME() WHERE canonical_id=? AND lob_target_id=? "
+            "ELSE INSERT INTO "
+            "agent_mapper.canonical_lob_applicability(canonical_id,lob_target_id) VALUES (?,?)",
+            identifier,
+            target,
+            identifier,
+            target,
+            identifier,
+            target,
+        )
+
+
+def apply_lob(connection, record):
+    identifier = record["lob_target_id"]
+    validate_frozen_mapping(record, "lob")
+    previous = rows(
+        connection,
+        "SELECT lob_target_id FROM agent_mapper.lob_targets WHERE lob_target_id=?",
+        identifier,
+    )
+    if previous and previous[0]["lob_target_id"] != identifier:
+        invalid([{"row": 1, "field": "lob_target_id", "message": "ID spelling is immutable."}])
+    fields = ("lob_target_name", "lob", "entity", "state", "active")
+    values = [
+        record[field] or None if field in ("entity", "state") else record[field] for field in fields
+    ]
+    if previous:
+        connection.execute(
+            "UPDATE agent_mapper.lob_targets SET "
+            + ",".join(field + "=?" for field in fields)
+            + ",updated_at=SYSUTCDATETIME() WHERE lob_target_id=?",
+            *values,
+            identifier,
+        )
+    else:
+        connection.execute(
+            "INSERT INTO agent_mapper.lob_targets(lob_target_id,"
+            + ",".join(fields)
+            + ") VALUES (?,?,?,?,?,?)",
+            identifier,
+            *values,
+        )
+
+
+def save_records(
+    connection,
+    records,
+    kind="canonical",
+    create_only=False,
+    summary="Catalogue import",
+    import_operation=False,
+):
+    try:
+        lock_catalogue(connection)
+        old_version = current_version(connection)
+        previous_rows = (
+            list_canonicals(connection) if kind == "canonical" else list_lobs(connection)
+        )
+        errors = []
+        if kind == "canonical":
+            target_rows = list_lobs(connection)
+            targets = {item["lob_target_id"] for item in target_rows}
+            active_targets = {item["lob_target_id"] for item in target_rows if item["active"]}
+            for row, record in enumerate(records, 1):
+                if "default_lob_target_id" not in record:
+                    prior = next(
+                        (
+                            item
+                            for item in previous_rows
+                            if item["canonical_id"] == record["canonical_id"]
+                        ),
+                        {},
+                    )
+                    allowed = record["valid_lob_target_ids"]
+                    record["default_lob_target_id"] = prior.get("default_lob_target_id") or (
+                        allowed[0] if len(allowed) == 1 and allowed[0] in active_targets else None
+                    )
+                default = record.get("default_lob_target_id")
+                if default and (
+                    default not in targets
+                    or (
+                        record["valid_lob_target_ids"]
+                        and default not in record["valid_lob_target_ids"]
+                    )
+                ):
+                    errors.append(
+                        {
+                            "row": row,
+                            "field": "default_lob_target_id",
+                            "message": "Default target must be a configured allowed target.",
+                        }
+                    )
+                for target in record["valid_lob_target_ids"]:
+                    if target not in targets:
+                        errors.append(
+                            {
+                                "row": row,
+                                "field": "valid_lob_target_ids",
+                                "message": f"Unknown lob_target_id {target}.",
+                            }
+                        )
+        if errors:
+            invalid(errors)
+        key = "canonical_id" if kind == "canonical" else "lob_target_id"
+        previous = {row[key]: row for row in previous_rows}
+        for record in records:
+            if create_only:
+                try:
+                    get_record(connection, record[key], kind)
+                except HTTPException as error:
+                    if error.status_code != 404:
+                        raise
+                else:
+                    raise HTTPException(409, "This ID already exists. Open it to edit.")
+            (apply_canonical if kind == "canonical" else apply_lob)(connection, record)
+        version = create_version(connection, summary)
+        identifiers = {record[key] for record in records}
+        persisted = list_canonicals(connection) if kind == "canonical" else list_lobs(connection)
+        result = {
+            "version": version,
+            "records": [record for record in persisted if record[key] in identifiers],
+        }
+        if version["catalogue_version_id"] != old_version["catalogue_version_id"]:
+            from app.db.audit import append_event
+            from app.services.audit import configuration_events
+
+            operation = str(uuid4())
+            events = [
+                event
+                for row in result["records"]
+                for event in configuration_events(previous.get(row[key]), row, kind)
+            ]
+            if import_operation:
+                append_event(
+                    connection,
+                    operation,
+                    "catalogue",
+                    version["catalogue_version_id"],
+                    "catalogue_imported",
+                    metadata={
+                        "canonical_inserted": sum(
+                            row[key] not in previous for row in result["records"]
+                        ),
+                        "canonical_updated": sum(
+                            event[0] == "canonical_column" and event[3] is not None
+                            for event in events
+                        ),
+                        "aliases_changed": sum(event[0] == "canonical_alias" for event in events),
+                        "row_count": len(records),
+                    },
+                    catalogue_version_id=version["catalogue_version_id"],
+                    actor_type="import",
+                    actor_id=None,
+                )
+            else:
+                for entity, identifier, event, before, after in events:
+                    append_event(
+                        connection,
+                        operation,
+                        entity,
+                        identifier,
+                        event,
+                        before,
+                        after,
+                        catalogue_version_id=version["catalogue_version_id"],
+                    )
+        connection.commit()
+        return result
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def validate_frozen_mapping(record, kind):
+    key = "canonical_id" if kind == "canonical" else "lob_target_id"
+    if not record[key].startswith("medicaid.v1."):
+        return
+    from app.output_schema.catalogue import load_manifest
+
+    expected = next((item for item in load_manifest() if item[key] == record[key]), None)
+    valid = expected is not None
+    if valid and kind == "canonical":
+        valid = (
+            record["canonical_name"] == expected["standardized_col_name"]
+            and record["data_type"] == expected["data_type"]
+            and record["default_lob_target_id"] == expected["lob_target_id"]
+            and record["valid_lob_target_ids"] == [expected["lob_target_id"]]
+        )
+    elif valid:
+        valid = record["lob_target_name"] == expected["lob_target"] and record["lob"] == "MEDICAID"
+    if not valid:
+        invalid(
+            [
+                {
+                    "row": 1,
+                    "field": key,
+                    "message": (
+                        "Frozen Medicaid V1 mappings require a new schema version for "
+                        "structural changes."
+                    ),
+                }
+            ]
+        )

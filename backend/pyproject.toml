@@ -1,0 +1,35 @@
+[project]
+name = "agent-mapper-backend"
+version = "0.1.0"
+description = "Local-first roster mapping foundation"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.34,<1",
+    "pyodbc>=5.2,<6",
+    "python-dotenv>=1.0,<2",
+    "pydantic>=2.10,<3",
+    "typing-extensions>=4.12",
+    "openpyxl>=3.1.5,<4",
+    "polars>=1.30,<2",
+    "python-multipart>=0.0.20,<1",
+    "defusedxml>=0.7,<1",
+    "langchain-ollama>=1,<2",
+    "numpy>=2,<3",
+    "httpx>=0.28,<1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "httpx>=0.28,<1", "ruff>=0.11,<1"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["integration: exercises the configured local SQL Server (opt-in)"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]

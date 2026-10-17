@@ -1,0 +1,171 @@
+import logging
+from collections.abc import Callable
+from typing import Annotated
+from uuid import UUID
+
+import pyodbc
+from fastapi import APIRouter, Form, HTTPException, Query, UploadFile
+from fastapi.responses import JSONResponse
+from pydantic import Field
+from typing_extensions import NotRequired, TypedDict
+
+from app.db.diagnostics import DATABASE_HELP, log_database_error
+from app.db.source_files import get_source_file, insert_source_file, list_source_files
+from app.db.source_headers import get_source_headers, replace_source_headers
+from app.extraction.header_row import detect_header_row
+from app.extraction.headers import extract_headers
+from app.ingestion_config import IngestionSettings
+from app.parsing.files import delete_stored_file, preview_rows, read_rows, store_upload, stored_path
+
+ExtractRequest = TypedDict(
+    "ExtractRequest",
+    {
+        "header_row": Annotated[int, Field(ge=0, strict=True)],
+        "discard_mappings": NotRequired[Annotated[bool, Field(strict=True)]],
+        "confirm_reextraction": NotRequired[Annotated[bool, Field(strict=True)]],
+    },
+)
+logger = logging.getLogger(__name__)
+
+
+def create_ingestion_router(connection_factory: Callable, settings: IngestionSettings) -> APIRouter:
+    router = APIRouter(prefix="/api/files", tags=["Roster ingestion"])
+
+    def file_and_sheet(connection, file_id: str, sheet_id: str | None = None):
+        file = get_source_file(connection, file_id)
+        if file is None:
+            raise HTTPException(404, "Uploaded file was not found. Choose a file to upload.")
+        sheet = next(
+            (sheet for sheet in file["sheets"] if sheet["source_sheet_id"] == sheet_id), None
+        )
+        if sheet_id is not None and sheet is None:
+            raise HTTPException(404, "Sheet was not found in this file. Choose an available sheet.")
+        return file, sheet
+
+    @router.post("", status_code=201)
+    def upload(
+        file: UploadFile, output_schema_id: Annotated[str | None, Form(max_length=80)] = None
+    ):
+        metadata = None
+        try:
+            if file.size is not None and file.size > settings["max_upload_bytes"]:
+                raise OverflowError(
+                    "File exceeds the configured upload size limit. Use a smaller file."
+                )
+            metadata = store_upload(file.file, file.filename or "", settings)
+            metadata["output_schema_id"] = output_schema_id
+            with connection_factory() as connection:
+                return insert_source_file(connection, metadata)
+        except Exception:
+            if metadata is not None:
+                delete_stored_file(
+                    stored_path(settings["storage_dir"], metadata["stored_filename"])
+                )
+            raise
+        finally:
+            file.file.close()
+
+    @router.get("")
+    def stored_files():
+        with connection_factory() as connection:
+            return list_source_files(connection)
+
+    @router.get("/{file_id}")
+    def file_details(file_id: UUID):
+        with connection_factory() as connection:
+            return file_and_sheet(connection, str(file_id))[0]
+
+    @router.get("/{file_id}/sheets/{sheet_id}/preview")
+    def preview(file_id: UUID, sheet_id: UUID, row: int | None = Query(default=None, ge=0)):
+        if row is not None and row >= settings["max_rows"]:
+            raise HTTPException(
+                422, "Row exceeds MAX_PARSE_ROWS. Split the file or raise the configured limit."
+            )
+        with connection_factory() as connection:
+            file, sheet = file_and_sheet(connection, str(file_id), str(sheet_id))
+        limit = min(settings["max_rows"], max(settings["scan_rows"] + 5, (row or 0) + 6))
+        rows, truncated = read_rows(file, sheet, settings, limit)
+        detection = detect_header_row(rows, settings["scan_rows"])
+        center = row if row is not None else detection["suggested_header_row"] or 0
+        return {
+            **detection,
+            "rows": preview_rows(rows, center, settings["preview_columns"]),
+            "preview_max_columns": settings["preview_columns"],
+            "available_rows": len(rows),
+            "rows_truncated": truncated,
+            "max_header_row": settings["max_rows"] - 1,
+            "column_count": max((len(record) for record in rows), default=0),
+            "notice": "Showing a bounded preview. Confirm or override the suggested row.",
+        }
+
+    @router.post("/{file_id}/sheets/{sheet_id}/extract")
+    def extract(file_id: UUID, sheet_id: UUID, request: ExtractRequest):
+        if request["header_row"] >= settings["max_rows"]:
+            raise HTTPException(
+                422, "Header row exceeds MAX_PARSE_ROWS. Split the file or raise the limit."
+            )
+        with connection_factory() as connection:
+            file, sheet = file_and_sheet(connection, str(file_id), str(sheet_id))
+            rows, truncated = read_rows(file, sheet, settings, settings["max_rows"])
+            detection = detect_header_row(rows, settings["scan_rows"])
+            headers = extract_headers(
+                rows,
+                request["header_row"],
+                str(sheet_id),
+                settings["sample_count"],
+                settings["sample_length"],
+            )
+            persisted = replace_source_headers(
+                connection,
+                str(file_id),
+                str(sheet_id),
+                request["header_row"],
+                detection["detection_status"],
+                headers,
+                discard_mappings=request.get("confirm_reextraction", False)
+                or request.get("discard_mappings", False),
+            )
+            return {
+                "header_row": request["header_row"],
+                "headers": persisted,
+                "sampling_truncated": truncated,
+                "sampling_notice": (
+                    f"Samples come from the first {settings['max_rows']} rows at most."
+                ),
+            }
+
+    @router.get("/{file_id}/sheets/{sheet_id}/headers")
+    def headers(file_id: UUID, sheet_id: UUID):
+        with connection_factory() as connection:
+            file_and_sheet(connection, str(file_id), str(sheet_id))
+            return get_source_headers(connection, str(sheet_id))
+
+    return router
+
+
+def install_ingestion_errors(app) -> None:
+    @app.exception_handler(pyodbc.Error)
+    async def database_error(_request, error):
+        log_database_error(error)
+        return JSONResponse(status_code=503, content={"detail": DATABASE_HELP})
+
+    @app.exception_handler(ValueError)
+    async def invalid_file(_request, error):
+        return JSONResponse(status_code=422, content={"detail": str(error)})
+
+    @app.exception_handler(OverflowError)
+    async def oversized_file(_request, _error):
+        return JSONResponse(
+            status_code=413,
+            content={"detail": "File exceeds the configured size limit. Use a smaller file."},
+        )
+
+    @app.exception_handler(OSError)
+    async def storage_error(_request, error):
+        logger.error("Local roster storage failed (%s).", type(error).__name__)
+        detail = (
+            "The stored upload is missing. Upload the roster again."
+            if isinstance(error, FileNotFoundError)
+            else "Local file storage is unavailable. Check the upload directory and permissions."
+        )
+        return JSONResponse(status_code=503, content={"detail": detail})

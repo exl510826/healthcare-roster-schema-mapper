@@ -1,0 +1,151 @@
+import json
+from datetime import datetime, timezone
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Body, File, HTTPException, UploadFile
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import Response
+
+from app.db import catalogue as db
+from app.services.catalogue import (
+    CANONICAL_FIELDS,
+    LOB_FIELDS,
+    parse_import,
+    render_csv,
+    validate_record,
+)
+
+
+def editable(record, kind="canonical"):
+    fields = CANONICAL_FIELDS if kind == "canonical" else LOB_FIELDS
+    result = {key: record[key] for key in fields}
+    if kind == "canonical":
+        result["alias_records"] = [
+            {key: alias[key] for key in ("alias_text", "alias_type", "active")}
+            for alias in record["alias_records"]
+        ]
+    return result
+
+
+def create_catalogue_router(connection_factory):
+    router = APIRouter(prefix="/api")
+
+    @router.get("/canonical-columns/{identifier}/lob-default")
+    def lob_default(identifier: str):
+        from app.db.lob_defaults import resolve_default
+
+        with connection_factory() as connection:
+            db.lock_catalogue(connection, "Shared")
+            return resolve_default(db.get_record(connection, identifier), db.list_lobs(connection))
+
+    @router.get("/catalogue/version")
+    def current():
+        with connection_factory() as connection:
+            return db.current_version(connection)
+
+    @router.get("/catalogue/versions")
+    def history():
+        with connection_factory() as connection:
+            return db.versions(connection)
+
+    @router.get("/catalogue/versions/{identifier}")
+    def version_detail(identifier: UUID):
+        with connection_factory() as connection:
+            records = db.versions(connection, str(identifier), details=True)
+            if not records:
+                raise HTTPException(404, "Catalogue version was not found.")
+            return records[0]
+
+    @router.post("/catalogue/import")
+    async def import_catalogue(file: Annotated[UploadFile, File()], format: Literal["csv", "json"]):
+        try:
+            records = parse_import(await file.read(5 * 1024 * 1024 + 1), format)
+        finally:
+            await file.close()
+        with connection_factory() as connection:
+            return db.save_records(connection, records, import_operation=True)
+
+    @router.get("/catalogue/export")
+    def export_catalogue(
+        format: Literal["csv", "json"], kind: Literal["canonical", "lob"] = "canonical"
+    ):
+        with connection_factory() as connection:
+            # One coherent configuration and version even while another client saves.
+            db.lock_catalogue(connection, "Shared")
+            records = [
+                editable(record, kind)
+                for record in (
+                    db.list_canonicals(connection)
+                    if kind == "canonical"
+                    else db.list_lobs(connection)
+                )
+            ]
+            version = db.current_version(connection)
+            payload = {
+                **version,
+                "exported_at": datetime.now(timezone.utc),
+                "canonical_columns" if kind == "canonical" else "lob_targets": records,
+            }
+        content = (
+            json.dumps(jsonable_encoder(payload), ensure_ascii=False, indent=2)
+            if format == "json"
+            else render_csv(records, CANONICAL_FIELDS if kind == "canonical" else LOB_FIELDS)
+        )
+        return Response(
+            content,
+            media_type="application/json" if format == "json" else "text/csv",
+            headers={
+                "Content-Disposition": f'attachment; filename="catalogue-{kind}.{format}"',
+                "Cache-Control": "no-store",
+            },
+        )
+
+    def register(kind, path):
+        @router.get(path + "/{identifier}")
+        def detail(identifier: str):
+            with connection_factory() as connection:
+                return db.get_record(connection, identifier, kind)
+
+        @router.post(path, status_code=201)
+        def create(payload: Annotated[dict, Body()]):
+            record = validate_record(payload, kind)
+            with connection_factory() as connection:
+                return db.save_records(
+                    connection,
+                    [record],
+                    kind,
+                    True,
+                    f"Added {record['canonical_id' if kind == 'canonical' else 'lob_target_id']}",
+                )
+
+        @router.put(path + "/{identifier}")
+        def update(identifier: str, payload: Annotated[dict, Body()]):
+            record = validate_record(payload, kind)
+            key = "canonical_id" if kind == "canonical" else "lob_target_id"
+            if record[key] != identifier:
+                raise HTTPException(422, f"{key} is immutable and must match the URL.")
+            with connection_factory() as connection:
+                db.get_record(connection, identifier, kind)
+                return db.save_records(connection, [record], kind, summary=f"Updated {identifier}")
+
+        @router.post(path + "/{identifier}/{action}")
+        def activate(identifier: str, action: Literal["activate", "deactivate"]):
+            with connection_factory() as connection:
+                try:
+                    db.lock_catalogue(connection)
+                    payload = editable(db.get_record(connection, identifier, kind), kind)
+                    payload["active"] = action == "activate"
+                    return db.save_records(
+                        connection,
+                        [validate_record(payload, kind)],
+                        kind,
+                        summary=f"{action.capitalize()} {identifier}",
+                    )
+                except Exception:
+                    connection.rollback()
+                    raise
+
+    register("canonical", "/canonical-columns")
+    register("lob", "/lob-targets")
+    return router
