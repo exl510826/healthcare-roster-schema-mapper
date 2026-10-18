@@ -2,19 +2,21 @@ from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Query
+from fastapi import APIRouter, Body, Depends, Query
 
 from app.db.memory import resolve_sheet
 from app.db.tier3 import create_staging, list_entries, review_staging, set_registry_active
 from app.memory.config import load_overlap_threshold
+from app.services.extraction_state import extraction_guard
 
 
 def create_memory_router(connection_factory):
     threshold = load_overlap_threshold()
     router = APIRouter(prefix="/api", tags=["Mapping memory"])
+    guard = extraction_guard(connection_factory)
 
     @router.post("/files/{file_id}/sheets/{sheet_id}/memory/resolve")
-    def resolve(file_id: UUID, sheet_id: UUID):
+    def resolve(file_id: UUID, sheet_id: UUID, context: dict = Depends(guard)):
         with connection_factory() as connection:
             return resolve_sheet(connection, str(file_id), str(sheet_id), threshold)
 

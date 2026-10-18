@@ -912,3 +912,30 @@ synthetic roster workflows. Synthetic certification does not establish productio
 See [fixture provenance and regeneration](backend/data/phase10/README.md),
 [certification results](reports/agent_mapper_certification.md), and
 [Phase 10 completion report](docs/phase-10-completion.md).
+# CR-001 workflow and isolated tests
+
+The workspace now opens a file dashboard. Use **Header Detection** on a file card, confirm
+the sheet and row, and extract. **Manual Mapping** opens only for the persisted current
+sheet/revision. Existing mapping, review, history, and export actions remain available.
+
+CR-001 tests use `agent_parser_cr001_test`, ports **8011/5181**, synthetic model fixtures,
+and upload/evidence storage under ignored `.local/cr001-tests/`. The browser launcher
+refuses occupied test ports and verifies the backend's test-database identity before
+starting the UI. SQL pytest runs refuse the working database.
+
+Prepare the test database from `backend`:
+
+```powershell
+.\.venv\Scripts\python.exe -B scripts\cr001_environment.py prepare
+```
+
+Then run the browser acceptance suite from `ui`:
+
+```powershell
+npm run test:e2e:cr001
+```
+
+The optional existing ingestion/mapping/history browser subset uses
+`CR001_LEGACY=1` with that same command. It enables legacy catalogue fixtures only in the
+guarded test database. It has no paid-provider dependency. The completion report is
+[`specs/changes/CR-001-completion.md`](specs/changes/CR-001-completion.md).

@@ -197,3 +197,17 @@ h1 { font-size: clamp(29px, 3vw, 43px); line-height: 1.16; letter-spacing: -1.5p
 
 .ai-recommendation { border-left: 3px solid #366958; padding: .5rem; background: #f1f5ec; }
 .ai-recommendation-badge { font-weight: 700; }
+.workspace-controls { display:flex; flex-wrap:wrap; gap:1rem; align-items:end; }
+.workspace-controls > label:first-child { flex:1 1 20rem; font-weight:600; }
+.workspace-controls > p { flex-basis:100%; }
+.roster-cards { display:grid; gap:1rem; }
+.roster-card { padding:1.5rem; border:1px solid #c9d8cf; border-radius:.7rem; background:#fff; }
+.roster-card h3, .roster-card h2 { font-size:1.05rem; overflow-wrap:anywhere; line-height:1.6; }
+.roster-card p { overflow-wrap:anywhere; margin-top:.7rem; }
+.workspace-actions { display:flex; gap:.8rem; align-items:center; flex-wrap:wrap; margin-top:1rem; }
+.extraction-status { display:inline-flex; padding:.35rem .7rem; border-radius:.4rem; font-weight:600; }
+.extraction-pending { background:#fff1c7; color:#674900; }
+.extraction-extracted { background:#d9efdf; color:#164e2b; }
+.extraction-rejected { background:#fbe1df; color:#82251e; }
+.roster-failure { border-color:#d8958f; margin-top:1rem; }
+fieldset { min-width:0; }

@@ -13,6 +13,7 @@ const respond = (data: unknown, status = 200) => Promise.resolve(new Response(JS
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn((url: string) => url.endsWith('health')
     ? respond({ status: 'ok', database: 'connected' })
+    : String(url).startsWith('/api/files') ? respond([])
     : String(url).endsWith('/output-schemas') ? respond([])
     : String(url).includes('output-schemas/') ? respond({ source_lob: 'MEDICAID', version: 1, columns: [] })
     : String(url).includes('catalogue/versions') ? respond([])
@@ -62,6 +63,7 @@ describe('application shell', () => {
   it('shows database failure and can retry successfully', async () => {
     vi.mocked(fetch).mockImplementation((url) => String(url).endsWith('health')
       ? respond({ status: 'ok', database: 'connected' })
+    : String(url).startsWith('/api/files') ? respond([])
     : String(url).endsWith('/output-schemas') ? respond([])
     : String(url).includes('output-schemas/') ? respond({ source_lob: 'MEDICAID', version: 1, columns: [] })
     : String(url).includes('catalogue/versions') ? respond([])

@@ -7,17 +7,15 @@ from fastapi import HTTPException
 from app.db.audit import append_event
 from app.db.catalogue import current_version, lock_catalogue
 from app.db.queries import fetch_active_canonical_columns, fetch_active_lob_targets
-from app.db.source_files import get_source_file
 from app.db.source_headers import get_source_headers
 from app.services.audit import mapping_event, mapping_snapshot
 from app.validation.mapping import apply_status_transition, validate_mapping_decision
 
 
 def require_sheet(connection, file_id: str, sheet_id: str) -> dict:
-    file = get_source_file(connection, file_id)
-    if file is None or not any(sheet["source_sheet_id"] == sheet_id for sheet in file["sheets"]):
-        raise HTTPException(404, "This file/sheet was not found. Reopen an uploaded file.")
-    return file
+    from app.services.extraction_state import require_current_extraction
+
+    return require_current_extraction(connection, file_id, sheet_id)
 
 
 def fetch_saved_decisions(connection, sheet_id: str) -> list[dict]:
@@ -88,10 +86,16 @@ def fetch_saved_decisions(connection, sheet_id: str) -> list[dict]:
     return records
 
 
-def get_mapping_workspace(connection, file_id: str, sheet_id: str) -> dict:
+def get_mapping_workspace(connection, file_id: str, sheet_id: str, expected_revision=None) -> dict:
     from app.db.lob_defaults import defaults_for_catalogue
 
     source = require_sheet(connection, file_id, sheet_id)
+    revision = source["extraction"]["revision"]
+    if expected_revision is not None and expected_revision != revision:
+        raise HTTPException(409, "Extraction changed. Reopen the current mapping.")
+    headers = get_source_headers(connection, sheet_id)
+    if not headers or any(header["extraction_revision"] != revision for header in headers):
+        raise HTTPException(409, "Extraction changed while loading. Reopen the current mapping.")
     defaults = defaults_for_catalogue(connection)
     from app.output_schema.catalogue import scope_catalogue
 
@@ -109,7 +113,8 @@ def get_mapping_workspace(connection, file_id: str, sheet_id: str) -> dict:
             output_schema_version=source.get("output_schema_version"),
         )
     return {
-        "headers": get_source_headers(connection, sheet_id),
+        "headers": headers,
+        "extraction": source["extraction"],
         "decisions": saved,
         "source_lob": source.get("lob"),
         "output_schema_id": source.get("output_schema_id"),
@@ -130,6 +135,7 @@ def save_mapping_decisions(
     reasoning_evidence=None,
     dry_run=False,
     approval_mode=None,
+    expected_revision=None,
 ) -> dict:
     from app.db.memory import lock_memory, resolve_sheet, sync_mapping_memory
     from app.memory.config import load_overlap_threshold
@@ -146,6 +152,11 @@ def save_mapping_decisions(
             file_id,
         ).fetchone()
         workspace = get_mapping_workspace(connection, file_id, sheet_id)
+        if (
+            expected_revision is not None
+            and workspace["extraction"]["revision"] != expected_revision
+        ):
+            raise HTTPException(409, "Extraction changed. Reopen the current mapping.")
         source = require_sheet(connection, file_id, sheet_id)
         if source.get("archived"):
             raise HTTPException(409, "Archived demo mappings are read-only.")

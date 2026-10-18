@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 function readRoute() {
   const [page = 'workspace', query = ''] = window.location.hash.slice(1).split('?');
+  const params = new URLSearchParams(query);
   return { page: ['workspace', 'canonical', 'history', 'settings'].includes(page) ? page : 'workspace',
-    file: new URLSearchParams(query).get('file') ?? '' };
+    file: params.get('file') ?? '', view: params.get('view') ?? '',
+    sheet: params.get('sheet') ?? '', revision: Number(params.get('revision') || 0) };
 }
 
 export default function useMappingNavigation() {

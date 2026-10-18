@@ -194,7 +194,7 @@ def test_authoritative_scope_active_lookups_and_atomic_validation(mapping_api):
         client.put(
             f"{existing_other_sheet}/mapping", json={"decisions": [decision(headers[0])]}
         ).status_code
-        == 422
+        == 409
     )
     assert (
         client.put(

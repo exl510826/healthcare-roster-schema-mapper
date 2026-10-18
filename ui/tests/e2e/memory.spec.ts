@@ -17,7 +17,7 @@ async function upload(request: APIRequestContext, headers: string[], context = `
 }
 async function open(page: Page, id: string) {
   await page.goto(`/#workspace?file=${id}`);
-  await page.getByRole('button', { name: 'Manual mapping', exact: true }).click();
+  await page.getByRole('link', { name: 'Manual Mapping', exact: true }).click();
   await expect(page.getByText('Saved state loaded', { exact: true })).toBeVisible();
 }
 async function resolve(page: Page) {
@@ -25,7 +25,7 @@ async function resolve(page: Page) {
   await expect(page.getByRole('button', { name: 'Resolve memory', exact: true })).toBeEnabled();
 }
 async function save(page: Page, scope: string) {
-  const response = page.waitForResponse(response => response.url().endsWith(scope + '/mapping') && response.request().method() === 'PUT');
+  const response = page.waitForResponse(response => new URL(response.url()).pathname.endsWith(scope + '/mapping') && response.request().method() === 'PUT');
   await page.getByRole('button', { name: 'Save mappings', exact: true }).click();
   expect((await response).status()).toBe(200);
   await expect(page.getByRole('button', { name: 'Save mappings', exact: true })).toBeDisabled();
@@ -54,20 +54,20 @@ test('Tier 1 apply/save, exact Tier 0, similar Tier 2, and manual override retai
   let saved = (await (await request.get(same.scope + '/mapping')).json()).decisions[0];
   expect(saved).toMatchObject({ status: 'draft', tier_used: 'tier_1', confidence: null, reviewed_at: null });
   expect(saved.provenance_json.memory_entry_ids.length).toBeGreaterThan(0);
-  await mkdir(path.resolve('../docs/evidence/phase-6'), { recursive: true });
-  await page.getByRole('region', { name: 'Mapping memory suggestions' }).screenshot({ path: path.resolve('../docs/evidence/phase-6/tier-1.png') });
+  await mkdir(path.resolve('../.local/cr001-tests/legacy/phase-6'), { recursive: true });
+  await page.getByRole('region', { name: 'Mapping memory suggestions' }).screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-6/tier-1.png') });
   await mappingRow(page).getByLabel('Canonical A', { exact: true }).selectOption(other); await save(page, same.scope);
   saved = (await (await request.get(same.scope + '/mapping')).json()).decisions[0];
   expect(saved.tier_used).toBe('manual'); expect(Object.keys(saved.provenance_json)).toEqual(['governance']);
   const exact = await upload(request, names);
   await open(page, exact.file.source_file_id); await resolve(page);
   await expect(page.getByText('Tier 0: 1', { exact: true })).toBeVisible();
-  await page.getByRole('region', { name: 'Mapping memory suggestions' }).screenshot({ path: path.resolve('../docs/evidence/phase-6/tier-0.png') });
+  await page.getByRole('region', { name: 'Mapping memory suggestions' }).screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-6/tier-0.png') });
   const similar = await upload(request, [...names, `extra ${token}`]);
   await open(page, similar.file.source_file_id); await resolve(page);
   await expect(page.getByText('Tier 2: 1', { exact: true })).toBeVisible();
   await expect(mappingRow(page)).toContainText('overlap 0.909');
-  await page.getByRole('region', { name: 'Manual mapping workspace', exact: true }).screenshot({ path: path.resolve('../docs/evidence/phase-6/tier-2.png') });
+  await page.getByRole('region', { name: 'Manual mapping workspace', exact: true }).screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-6/tier-2.png') });
 });
 
 test('manual Tier 3 staging is approved in Settings before runtime reuse; rejection stays staged', async ({ page, request }) => {
@@ -81,19 +81,19 @@ test('manual Tier 3 staging is approved in Settings before runtime reuse; reject
   await panel.getByLabel('Staging canonical', { exact: true }).selectOption(canonical);
   await panel.getByLabel('Staging LOB target', { exact: true }).selectOption(lob);
   await panel.getByLabel('Staging reasoning summary', { exact: true }).fill('Manually curated synthetic knowledge.');
-  const created = page.waitForResponse(response => response.url().endsWith('/api/tier3/staging') && response.request().method() === 'POST');
+  const created = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/api/tier3/staging') && response.request().method() === 'POST');
   await panel.getByRole('button', { name: 'Create staging entry' }).click(); expect((await created).status()).toBe(201);
   await expect(panel.getByRole('button', { name: 'Approve entry' })).toBeVisible();
   const target = await upload(request, [header]);
   const before = await (await request.post(target.scope + '/memory/resolve')).json();
   expect(before.suggestions[0].resolution).toBe('no_match');
-  const approved = page.waitForResponse(response => response.url().endsWith('/approve') && response.request().method() === 'POST');
+  const approved = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/approve') && response.request().method() === 'POST');
   await panel.getByRole('button', { name: 'Approve entry' }).click(); expect((await approved).status()).toBe(200);
   await panel.getByRole('button', { name: 'Production registry' }).click();
   await expect(panel.getByRole('cell', { name: header, exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Deactivate entry' })).toBeVisible();
-  await mkdir(path.resolve('../docs/evidence/phase-6'), { recursive: true });
-  await panel.screenshot({ path: path.resolve('../docs/evidence/phase-6/tier-3-registry.png') });
+  await mkdir(path.resolve('../.local/cr001-tests/legacy/phase-6'), { recursive: true });
+  await panel.screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-6/tier-3-registry.png') });
   await open(page, target.file.source_file_id); await resolve(page);
   await expect(page.getByText('Tier 3: 1', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Apply Memory Suggestions' }).click(); await save(page, target.scope);
@@ -110,7 +110,7 @@ test('manual Tier 3 staging is approved in Settings before runtime reuse; reject
   await expect(panel.getByRole('button', { name: 'Approve entry' })).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: path.resolve('../docs/evidence/phase-6/mobile-registry.png'), fullPage: true });
+  await page.screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-6/mobile-registry.png'), fullPage: true });
 });
 
 test('conflicting trusted exact history stops before a broader registry match', async ({ page, request }) => {
@@ -131,8 +131,8 @@ test('conflicting trusted exact history stops before a broader registry match', 
   await expect(mappingRow(page).getByText('Unmapped', { exact: true })).toBeVisible();
   const result = await (await request.post(target.scope + '/memory/resolve')).json();
   expect(result.suggestions[0].trace).toEqual([{ tier: 'tier_0', resolution: 'conflict' }]);
-  await mkdir(path.resolve('../docs/evidence/phase-6'), { recursive: true });
-  await page.getByRole('region', { name: 'Mapping memory suggestions' }).screenshot({ path: path.resolve('../docs/evidence/phase-6/conflict-stop.png') });
+  await mkdir(path.resolve('../.local/cr001-tests/legacy/phase-6'), { recursive: true });
+  await page.getByRole('region', { name: 'Mapping memory suggestions' }).screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-6/conflict-stop.png') });
 });
 
 test('negative memory is saved as a draft until explicitly confirmed by the reviewer', async ({ page, request }) => {
@@ -147,12 +147,12 @@ test('negative memory is saved as a draft until explicitly confirmed by the revi
   await save(page, target.scope);
   let saved = (await (await request.get(target.scope + '/mapping')).json()).decisions[0];
   expect(saved).toMatchObject({ status: 'draft', reviewed_at: null, standardized_col_id: null, lob_target_id: null, tier_used: 'tier_0', confidence: null });
-  await page.reload(); await page.getByRole('button', { name: 'Manual mapping', exact: true }).click();
+  await page.reload();
   await expect(mappingRow(page).getByText('Draft', { exact: true })).toBeVisible();
   await mappingRow(page).getByRole('button', { name: 'Approve A', exact: true }).click();
   await save(page, target.scope);
   saved = (await (await request.get(target.scope + '/mapping')).json()).decisions[0];
   expect(saved.status).toBe('no_mapping'); expect(saved.reviewed_at).toBeTruthy();
-  await mkdir(path.resolve('../docs/evidence/phase-6'), { recursive: true });
-  await page.getByRole('region', { name: 'Manual mapping workspace', exact: true }).screenshot({ path: path.resolve('../docs/evidence/phase-6/negative-memory.png') });
+  await mkdir(path.resolve('../.local/cr001-tests/legacy/phase-6'), { recursive: true });
+  await page.getByRole('region', { name: 'Manual mapping workspace', exact: true }).screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-6/negative-memory.png') });
 });

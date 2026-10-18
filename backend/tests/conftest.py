@@ -10,6 +10,13 @@ def legacy_sql_catalogue_scope():
     if os.environ.get("RUN_SQL_INTEGRATION") != "1":
         yield
         return
+    from app.config import load_settings
+
+    if load_settings()["database"] != "agent_parser_cr001_test":
+        pytest.exit(
+            "SQL tests require DB_NAME=agent_parser_cr001_test; working databases are forbidden.",
+            returncode=2,
+        )
     from app.certification.workflow import connection_factory, known_demo_filename
     from app.db.catalogue import apply_lob, create_version, lock_catalogue, rows
     from app.db.memory import sync_mapping_memory

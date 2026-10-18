@@ -68,9 +68,11 @@ def test_baseline_constraints_immutability_and_preserved_decisions(api):
     baseline = next(item for item in history if item["version_number"] == 1)
     detail = check(api.get("/api/catalogue/versions/" + baseline["catalogue_version_id"]))
     assert serialize_snapshot(json.loads(detail["snapshot_json"]))[1] == detail["snapshot_hash"]
+    # A fresh all-migrations install can have an empty immutable version 1.
+    # Seed availability belongs to the current catalogue, not that old snapshot.
     assert any(
         item["canonical_id"] == "synthetic.member_id"
-        for item in json.loads(detail["snapshot_json"])["canonical_columns"]
+        for item in check(api.get("/api/canonical-columns?active=all"))
     )
     with open_connection(load_settings()) as connection:
         assert (

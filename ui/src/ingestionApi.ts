@@ -1,10 +1,12 @@
+export type ExtractionState = { state: 'pending' | 'extracted'; sheet_id: string | null; sheet_name: string | null; revision: number; header_row: number | null; header_count: number; mapping_enabled: boolean; reason: string | null };
+export type StoredFile = Pick<SourceFile, 'source_file_id' | 'original_filename' | 'file_type' | 'status' | 'output_schema_id' | 'source_lob'> & { extraction: ExtractionState };
 export type SourceSheet = {
   source_sheet_id: string; sheet_name: string; sheet_index: number;
-  selected_header_row: number | null; is_selected: boolean;
+  selected_header_row: number | null; is_selected: boolean; current_extraction_revision?: number;
 };
 export type SourceFile = {
   source_file_id: string; original_filename: string; file_type: 'xlsx' | 'csv';
-  file_size_bytes: number; file_hash: string; status: string; sheets: SourceSheet[];
+  file_size_bytes: number; file_hash: string; status: string; sheets: SourceSheet[]; extraction?: ExtractionState;
   source_lob?: string | null; output_schema_id?: string | null; output_schema_version?: number; lob?: string | null; state?: string | null; roster_id?: string | null;
   provider_name?: string | null; source_datetime?: string | null; filename_parse_status?: string;
 };
@@ -19,7 +21,7 @@ export type Preview = {
   rows: { row_index: number; values: string[] }[]; available_rows: number;
   max_header_row: number; column_count: number; preview_max_columns: number; rows_truncated: boolean;
 };
-export type Extraction = { header_row: number; headers: SourceHeader[]; sampling_truncated: boolean; sampling_notice: string };
+export type Extraction = { header_row: number; headers: SourceHeader[]; sampling_truncated: boolean; sampling_notice: string; extraction?: ExtractionState };
 
 function errorMessage(status: number, payload: unknown): string {
   const detail = (payload as { detail?: unknown } | null)?.detail;
@@ -31,14 +33,14 @@ function errorMessage(status: number, payload: unknown): string {
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   let response: Response;
-  try { response = await fetch(`/api/files${path ? `/${path}` : ''}`, options); }
+  try { response = await fetch(`/api/files${path ? (path.startsWith('?') ? path : `/${path}`) : ''}`, options); }
   catch (error) {
     if (options.signal?.aborted) throw error;
     throw new Error('Cannot reach the backend. Check that the local application is running.');
   }
   if (!response.ok) {
     const payload: unknown = await response.json().catch(() => null);
-    throw new Error(errorMessage(response.status, payload));
+    throw Object.assign(new Error(errorMessage(response.status, payload)), { status: response.status });
   }
   return response.json() as Promise<T>;
 }
@@ -56,7 +58,7 @@ export function uploadRoster(file: File, onProgress: (percent: number) => void, 
     xhr.onload = () => {
       cleanup();
       if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response as SourceFile);
-      else reject(new Error(errorMessage(xhr.status, xhr.response)));
+      else reject(Object.assign(new Error(errorMessage(xhr.status, xhr.response)), { status: xhr.status }));
     };
     xhr.onerror = () => { cleanup(); reject(new Error('Upload failed. Check that the backend is running, then try again.')); };
     xhr.onabort = () => { cleanup(); reject(new DOMException('Aborted', 'AbortError')); };
@@ -65,14 +67,14 @@ export function uploadRoster(file: File, onProgress: (percent: number) => void, 
 }
 
 export const getFile = (id: string, signal?: AbortSignal) => request<SourceFile>(encodeURIComponent(id), { signal });
-export const listFiles = () => request<Pick<SourceFile, 'source_file_id' | 'original_filename' | 'file_type' | 'status'>[]>('');
+export const listFiles = (schema?: string, signal?: AbortSignal, offset = 0) => request<StoredFile[]>(`?${new URLSearchParams({ ...(schema !== undefined ? { output_schema_id: schema } : {}), offset: String(offset) })}`, { signal });
 const sheetPath = (fileId: string, sheetId: string) => `${encodeURIComponent(fileId)}/sheets/${encodeURIComponent(sheetId)}`;
 export const getPreview = (fileId: string, sheetId: string, row: number | null, signal?: AbortSignal) =>
   request<Preview>(`${sheetPath(fileId, sheetId)}/preview${row === null ? '' : `?row=${row}`}`, { signal });
 export const getHeaders = (fileId: string, sheetId: string, signal?: AbortSignal) =>
   request<SourceHeader[]>(`${sheetPath(fileId, sheetId)}/headers`, { signal });
-export const extractRoster = (fileId: string, sheetId: string, row: number, signal?: AbortSignal, discardMappings = false) =>
+export const extractRoster = (fileId: string, sheetId: string, row: number, signal?: AbortSignal, discardMappings = false, expectedRevision?: number) =>
   request<Extraction>(`${sheetPath(fileId, sheetId)}/extract`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ header_row: row, ...(discardMappings ? { confirm_reextraction: true } : {}) }), signal,
+    body: JSON.stringify({ header_row: row, ...(expectedRevision !== undefined ? { expected_revision: expectedRevision } : {}), ...(discardMappings ? { confirm_reextraction: true } : {}) }), signal,
   });

@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 
 test.use({ actionTimeout: 20000 });
-const root = path.resolve('../docs/evidence/phase-7');
+const root = path.resolve('../.local/cr001-tests/legacy/phase-7');
 async function upload(request: APIRequestContext, header: string) {
   const fileResponse = await request.post('/api/files', { multipart: { file: { name: `MEDICAID_TX_R${randomUUID().replaceAll('-', '')}_Example_20261017T010000.csv`, mimeType: 'text/csv', buffer: Buffer.from(header + '\nSYNTHETIC_PRIVATE_SAMPLE\n') } } });
   expect(fileResponse.status()).toBe(201); const file = await fileResponse.json();
@@ -13,15 +13,15 @@ async function upload(request: APIRequestContext, header: string) {
   const extracted = await request.post(scope + '/extract', { data: { header_row: 0 } }); expect(extracted.status()).toBe(200);
   return { file, scope, header: (await extracted.json()).headers[0] };
 }
-async function open(page: Page, fileId: string) { await page.goto(`/#workspace?file=${fileId}`); await page.getByRole('button', { name: 'Manual mapping', exact: true }).click(); await expect(page.getByText('Saved state loaded', { exact: true })).toBeVisible(); }
+async function open(page: Page, fileId: string) { await page.goto(`/#workspace?file=${fileId}`); await page.getByRole('link', { name: 'Manual Mapping', exact: true }).click(); await expect(page.getByText('Saved state loaded', { exact: true })).toBeVisible(); }
 const row = (page: Page) => page.getByRole('row', { name: 'Mapping column A', exact: true });
 async function retrieve(page: Page, scope: string) {
-  const pending = page.waitForResponse(response => response.url().endsWith(scope + '/semantic/retrieve'), { timeout: 180000 });
+  const pending = page.waitForResponse(response => new URL(response.url()).pathname.endsWith(scope + '/semantic/retrieve'), { timeout: 180000 });
   await page.getByRole('button', { name: 'Retrieve semantic candidates', exact: true }).click();
   const response = await pending; expect(response.status()).toBe(200); return (await response.json()).rows[0];
 }
 async function save(page: Page, scope: string) {
-  const pending = page.waitForResponse(response => response.url().endsWith(scope + '/mapping') && response.request().method() === 'PUT', { timeout: 180000 });
+  const pending = page.waitForResponse(response => new URL(response.url()).pathname.endsWith(scope + '/mapping') && response.request().method() === 'PUT', { timeout: 180000 });
   await page.getByRole('button', { name: 'Save mappings', exact: true }).click(); expect((await pending).status()).toBe(200);
   await expect(page.getByRole('button', { name: 'Save mappings', exact: true })).toBeDisabled();
 }
@@ -32,7 +32,7 @@ test('real local Top-K candidate #2 selects, stages and saves verified human pro
   await page.goto('/#settings');
   const settings = page.getByRole('region', { name: 'Semantic retrieval settings', exact: true });
   await expect(settings.getByRole('button', { name: 'Rebuild Index', exact: true })).toBeEnabled({ timeout: 30000 });
-  const pending = page.waitForResponse(response => response.url().endsWith('/api/semantic/rebuild') && response.request().method() === 'POST', { timeout: 180000 });
+  const pending = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/api/semantic/rebuild') && response.request().method() === 'POST', { timeout: 180000 });
   await settings.getByRole('button', { name: 'Rebuild Index', exact: true }).click(); expect((await pending).status()).toBe(200);
   await expect(settings.getByText('Ready', { exact: true })).toBeVisible({ timeout: 30000 });
   await mkdir(root, { recursive: true }); await settings.screenshot({ path: path.join(root, 'index-ready.png') });

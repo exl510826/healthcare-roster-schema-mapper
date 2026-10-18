@@ -12,19 +12,19 @@ async function open(page: Page, request: APIRequestContext, count = 1, sample = 
   expect(fileResponse.status()).toBe(201); const file = await fileResponse.json();
   const scope = `/api/files/${file.source_file_id}/sheets/${file.sheets[0].source_sheet_id}`;
   const extracted = await request.post(scope + '/extract', { data: { header_row: 0 } }); expect(extracted.status()).toBe(200);
-  await page.goto(`/#workspace?file=${file.source_file_id}`); await page.getByRole('button', { name: 'Manual mapping', exact: true }).click();
+  await page.goto(`/#workspace?file=${file.source_file_id}`); await page.getByRole('link', { name: 'Manual Mapping', exact: true }).click();
   await expect(page.getByText('Saved state loaded', { exact: true })).toBeVisible();
   return { scope, headers: (await extracted.json()).headers };
 }
 async function save(page: Page, request: APIRequestContext, scope: string) {
-  const pending = page.waitForResponse(response => response.url().endsWith(scope + '/mapping') && response.request().method() === 'PUT');
+  const pending = page.waitForResponse(response => new URL(response.url()).pathname.endsWith(scope + '/mapping') && response.request().method() === 'PUT');
   await page.getByRole('button', { name: 'Save mappings', exact: true }).click(); expect((await pending).status()).toBe(200);
   await expect(page.getByText('Saved mappings. Edited reviewed mappings are returned to Draft.', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save mappings', exact: true })).toBeDisabled();
   return (await (await request.get(scope + '/mapping')).json()).decisions;
 }
 async function capture(page: Page, name: string) {
-  const directory = path.resolve('../docs/evidence/phase-9'); await mkdir(directory, { recursive: true });
+  const directory = path.resolve('../.local/cr001-tests/legacy/phase-9'); await mkdir(directory, { recursive: true });
   await page.getByRole('region', { name: 'Manual mapping workspace', exact: true }).screenshot({ path: path.join(directory, name + '.png'), animations: 'disabled' });
 }
 
@@ -78,5 +78,5 @@ test('new policy version leaves historical evaluation unchanged', async ({ page,
   const old = saved.provenance_json.governance.policy_version_id;
   const switched = await (await request.post('/api/__phase9/policy-switch')).json(); expect(switched.policy_version_id).not.toBe(old);
   expect((await (await request.get(scope + '/mapping')).json()).decisions[0].provenance_json.governance.policy_version_id).toBe(old);
-  await page.reload(); await page.getByRole('button', { name: 'Manual mapping', exact: true }).click(); await row(page).getByRole('button', { name: 'Details A', exact: true }).click(); await expect(page.getByRole('region', { name: 'Policy details' })).toContainText(switched.policy_version_id); await capture(page, 'policy-version');
+  await page.reload(); await row(page).getByRole('button', { name: 'Details A', exact: true }).click(); await expect(page.getByRole('region', { name: 'Policy details' })).toContainText(switched.policy_version_id); await capture(page, 'policy-version');
 });

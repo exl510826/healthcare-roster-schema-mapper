@@ -10,19 +10,20 @@ const row = (page: Page, letter = 'A') => page.getByRole('row', { name: `Mapping
 const letter = (index: number) => index < 26 ? String.fromCharCode(65 + index) : 'A' + String.fromCharCode(65 + index - 26);
 const evidence: Record<string, unknown> = {};
 async function capture(page: Page, scenario: string) {
-  await mkdir(path.resolve('../docs/evidence/phase-10'), { recursive: true });
-  await page.getByRole('region', { name: 'Manual mapping workspace', exact: true }).screenshot({ path: path.resolve('../docs/evidence/phase-10', scenario + '.png'), animations: 'disabled' });
+  await mkdir(path.resolve('../.local/cr001-tests/legacy/phase-10'), { recursive: true });
+  await page.getByRole('region', { name: 'Manual mapping workspace', exact: true }).screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-10', scenario + '.png'), animations: 'disabled' });
 }
 async function open(page: Page, scenario: string) {
   await page.goto('/#workspace');
-  await expect(page.getByLabel('Output schema')).toHaveValue('MEDICAID_PROVIDER_DEMOGRAPHICS_V1');
-  const uploaded = page.waitForResponse(response => response.url().endsWith('/api/files') && response.request().method() === 'POST');
+  await expect(page.getByLabel('LOB Output')).toHaveValue('MEDICAID_PROVIDER_DEMOGRAPHICS_V1');
+  const uploaded = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/api/files') && response.request().method() === 'POST');
   await page.getByLabel('Roster file', { exact: true }).setInputFiles(path.join(directory, fixture(scenario).filename));
   const file = await (await uploaded).json();
   await expect(page.getByText(fixture(scenario).filename, { exact: true })).toBeVisible();
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: fixture(scenario).filename, exact: true }) }).getByRole('link', { name: 'Header Detection', exact: true }).click();
   await page.getByLabel('Header row (starts at 1)').fill('1');
   await page.getByRole('button', { name: 'Extract Headers', exact: true }).click();
-  await page.getByRole('button', { name: 'Manual mapping', exact: true }).click();
+  await page.getByRole('link', { name: 'Manual Mapping', exact: true }).click();
   await expect(row(page)).toBeVisible();
   const scope = `/api/files/${file.source_file_id}/sheets/${file.sheets[0].source_sheet_id}`;
   evidence[scenario] = { file_id: file.source_file_id, scope };
@@ -49,7 +50,7 @@ test('baseline upload, deterministic targets, individual approval, save, reopen 
   }
   const saved = await save(page, request, scope); expect(saved).toHaveLength(28);
   expect(saved.every((item: { status: string }) => item.status === 'approved')).toBe(true);
-  await page.reload(); await page.getByRole('button', { name: 'Manual mapping', exact: true }).click();
+  await page.reload();
   await expect(row(page).getByText('Approved', { exact: true })).toBeVisible();
   for (const format of ['CSV', 'JSON']) {
     const download = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export ' + format, exact: true }).click();
@@ -62,7 +63,7 @@ test('baseline upload, deterministic targets, individual approval, save, reopen 
 
 for (const scenario of ['tier_0', 'tier_1', 'tier_2', 'tier_3']) test(scenario + ' applies the certified memory tier and saves truthful provenance', async ({ page, request }) => {
   const scope = await open(page, scenario);
-  const pending = page.waitForResponse(response => response.url().endsWith('/memory/resolve'));
+  const pending = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/memory/resolve'));
   await page.getByRole('button', { name: 'Resolve memory', exact: true }).click();
   const result = await (await pending).json();
   const expected = fixture(scenario).columns;
@@ -75,7 +76,7 @@ for (const scenario of ['tier_0', 'tier_1', 'tier_2', 'tier_3']) test(scenario +
 
 test('real local semantic candidates select only canonicals and derive output targets', async ({ page, request }) => {
   const scope = await open(page, 'semantic');
-  const pending = page.waitForResponse(response => response.url().endsWith('/semantic/retrieve'), { timeout: 180000 });
+  const pending = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/semantic/retrieve'), { timeout: 180000 });
   await page.getByRole('button', { name: 'Retrieve semantic candidates', exact: true }).click();
   const result = await (await pending).json();
   for (const [index, expected] of fixture('semantic').columns.entries()) {

@@ -23,6 +23,7 @@ ExtractRequest = TypedDict(
         "header_row": Annotated[int, Field(ge=0, strict=True)],
         "discard_mappings": NotRequired[Annotated[bool, Field(strict=True)]],
         "confirm_reextraction": NotRequired[Annotated[bool, Field(strict=True)]],
+        "expected_revision": NotRequired[Annotated[int, Field(ge=0, strict=True)]],
     },
 )
 logger = logging.getLogger(__name__)
@@ -66,9 +67,13 @@ def create_ingestion_router(connection_factory: Callable, settings: IngestionSet
             file.file.close()
 
     @router.get("")
-    def stored_files():
+    def stored_files(
+        output_schema_id: str | None = None,
+        offset: int = Query(0, ge=0),
+        limit: int = Query(50, ge=1, le=100),
+    ):
         with connection_factory() as connection:
-            return list_source_files(connection)
+            return list_source_files(connection, output_schema_id, offset, limit)
 
     @router.get("/{file_id}")
     def file_details(file_id: UUID):
@@ -124,10 +129,12 @@ def create_ingestion_router(connection_factory: Callable, settings: IngestionSet
                 headers,
                 discard_mappings=request.get("confirm_reextraction", False)
                 or request.get("discard_mappings", False),
+                expected_revision=request.get("expected_revision"),
             )
             return {
                 "header_row": request["header_row"],
                 "headers": persisted,
+                "extraction": get_source_file(connection, str(file_id))["extraction"],
                 "sampling_truncated": truncated,
                 "sampling_notice": (
                     f"Samples come from the first {settings['max_rows']} rows at most."
