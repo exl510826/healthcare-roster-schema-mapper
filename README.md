@@ -1,46 +1,102 @@
 # Agent-Mapper
 
-Map healthcare roster column names to standard output fields, with human review before approval.
+**Turn inconsistent healthcare roster headers into reviewed, reusable column mappings.**
 
-**Example:** `Rendering NPI` → `PROVIDER_NPI` → output field `NPI`.
+Healthcare providers send the same information under different names: `Rendering NPI`, `Provider NPI`, or just `NPI`. Agent-Mapper helps an operator connect those incoming columns to a shared definition and the correct output field, without starting from scratch for every file.
 
-Upload Excel or CSV files, confirm their headers, review suggested mappings, and export the approved result. The current output definition covers **33 Medicaid Provider Demographics fields**.
+### A simple example
 
-## How it works
+| Incoming file column | Standard meaning in the app | Output field |
+|---|---|---|
+| Rendering NPI | PROVIDER_NPI | NPI |
+| Given Name | PROVIDER_FIRST_NAME | FirstName |
+| Surname | PROVIDER_LAST_NAME | LastName |
+| Internal Comment | No valid mapping, if the operator confirms | — |
 
-```text
-Upload → Confirm headers → Suggest mappings → Review & approve → Export
+The current implementation supports **Medicaid Provider Demographics V1**, with **33 defined output fields**. A person reviews and approves each sheet's mapping before export. The result is a mapping report in Excel or JSON; transforming all source data rows into a new roster is outside the current scope.
+
+## What we are building
+
+A local-first workspace that makes repeated roster onboarding faster, while keeping people in control of the result.
+
+- **Confirm the right headers.** Upload Excel or CSV, inspect the sheet, and save the header row. Identical files can reuse a previous valid header confirmation.
+- **Reuse approved knowledge.** Check previous layouts, roster-specific decisions, similar rosters, and a reviewed shared dictionary before using AI.
+- **Get help with unfamiliar columns.** Find likely standard fields using semantic search, ask JEV in batches, then send unresolved columns to local Qwen.
+- **Review with evidence.** Search mapping dropdowns, inspect candidate scores and model requests/responses, retry unresolved columns, and see exactly what blocks approval.
+- **Keep a record.** Save drafts, preserve older revisions, track approvals, and export the approved mapping.
+
+```mermaid
+flowchart LR
+    A[Excel / CSV] --> B[Confirm headers]
+    B --> C[Reuse approved mappings]
+    C --> D[Help with remaining columns: search → JEV → Qwen]
+    D --> E[Human review and approval]
+    E --> F[Export mapping]
+    E --> G[Approved knowledge for future files]
+    G --> C
 ```
 
-- Reuses previously approved mappings first.
-- Uses semantic search, JEV, and local Qwen for columns that still need help.
-- Keeps drafts, approvals, model responses, and changes available for review.
+**Under the hood:** a React/TypeScript/Bootstrap UI calls a Python/FastAPI backend. SQL Server stores files' metadata, headers, mappings, history, and search vectors. Uploaded files stay in local storage. Ollama runs embeddings and Qwen locally; JEV is an optional external API. Only limited, masked column context is sent to JEV—not entire rosters.
 
-The app exports mapping reports; it does not transform the source roster into a new dataset.
+## Set up on Windows
 
-## Run locally
+### 1. Install the prerequisites
 
-From the repository folder in PowerShell, after setup:
+| Tool | What you need |
+|---|---|
+| Git | To clone the repository |
+| Python and uv | Python 3.12+; `uv` manages backend dependencies and can provision Python |
+| Node.js and npm | Node.js 22.12+ |
+| SQL Server | A local instance, such as SQL Server Express, with Windows Authentication |
+| SQL Server ODBC driver | Microsoft ODBC Driver 17 for SQL Server, matching your Python architecture |
+| Ollama | For semantic search and local Qwen; manual mapping works without it |
+
+No Docker or SQL username/password is required for the supported Windows Authentication setup. Qwen3-8B needs enough available memory to load a large local model.
+
+### 2. Get the code
+
+These instructions use the feature branch containing the current workflow:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local.ps1
+git clone --branch feature/cr-001-separate-header-detection https://github.com/SNEHILUPADHYAY007/healthcare-roster-schema-mapper.git
+Set-Location healthcare-roster-schema-mapper
 ```
 
-Open **http://127.0.0.1:5173**. Keep the terminal open; **Ctrl+C** stops both servers.
-API documentation: **http://127.0.0.1:8000/docs**. Local logs: `.local/`.
+Already have the project? Open PowerShell in that repository folder instead.
 
-<details>
-<summary><strong>First-time setup</strong></summary>
+### 3. Prepare the database and configuration
 
-Requires Windows, SQL Server with Windows Authentication, ODBC Driver 17, Python 3.12+, `uv`, and Node.js 22.12+.
+In SQL Server Management Studio, connect to your SQL Server using **Windows Authentication**. For a new installation, create a database with this SQL:
 
-Run from the repository folder. Copy the environment example only if you do not already have `backend/.env`:
+```sql
+IF DB_ID(N'agent_parser') IS NULL
+    CREATE DATABASE agent_parser;
+```
+
+Your Windows account needs permission to connect and create application tables in this database. If the database already exists, keep it; do not recreate it.
+
+Back in PowerShell, copy the example configuration **only on first setup**:
 
 ```powershell
 Copy-Item backend/.env.example backend/.env
+notepad backend/.env
 ```
 
-Update its database settings to point to your existing SQL Server database, then install dependencies and apply migrations:
+Set the database values to match your own instance. For a local Express instance, for example:
+
+```dotenv
+DB_SERVER=.\SQLEXPRESS
+DB_NAME=agent_parser
+DB_DRIVER=ODBC Driver 17 for SQL Server
+DB_TRUSTED_CONNECTION=yes
+LOCAL_ONLY=true
+```
+
+The supplied example contains the original developer's SQL Server name—replace it. Keep `LOCAL_ONLY=true` initially to disable paid JEV calls. Preserve an existing `.env` when updating an installation.
+
+### 4. Install dependencies and database tables
+
+Run from the repository root:
 
 ```powershell
 Set-Location backend
@@ -51,29 +107,95 @@ npm.cmd ci
 Set-Location ..
 ```
 
-These commands do not create a database or load demo records. Catalogue and model configuration are explained in the guides below. Manual mapping needs no API key. Keep keys in ignored backend environment files.
+The migration command creates or updates the `agent_mapper` tables and installs the **33-field V1 catalogue**. It does not create sample uploads or approved test mappings. There is no need to run demo reset, certification, or legacy seed commands to start using the app.
 
-</details>
+### 5. Prepare local suggestions
 
-## Use the app
+For semantic search and Qwen, install Ollama and make sure `ollama` is available in PowerShell. With the Ollama service running, download the models:
 
-1. **Header Detection History:** upload a file, review the header row, extract, and save headers.
-2. **Mapping Workspace:** follow progress and start mapping.
-3. **Mapping History:** review choices, save the draft, approve the sheet, and export Excel or JSON.
-4. **Canonical Columns / Settings:** inspect output definitions and model configuration.
+```powershell
+ollama pull qwen3-embedding:0.6b
+ollama pull qwen3:8b
+```
 
-Suggestions always need human approval. The mapping screen explains approval blockers and lets you inspect JEV/Qwen requests and responses.
+If Ollama is not already running, start `ollama serve` in a separate terminal and keep it open. The default backend URL is `http://localhost:11434`. Model downloads can take time; the embedding model finds candidates, and Qwen helps decide between them.
 
-## Learn more
+Build the search index from the installed catalogue:
 
-| Looking for | Read this |
+```powershell
+Set-Location backend
+uv run --locked python -m app.semantic.commands rebuild-semantic-index
+Set-Location ..
+```
+
+A successful build reports `ready`. Rebuild after changing the catalogue. You can skip this step and the model downloads to use manual mapping; AI suggestions will be unavailable.
+
+### 6. Start the app
+
+From the repository root:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local.ps1
+```
+
+| Address | Purpose |
 |---|---|
-| One complete explanation, with examples | [Application guide](docs/AGENT-MAPPER-EXPLAINED.md) |
-| A visual tour of all tables and record flow | [Download and open the offline HTML walkthrough](docs/ui/backend-tables-walkthrough.html) |
-| Shorter guides by topic | [Documentation index](docs/guide/README.md) |
-| Test commands and database safety | [Testing guide](docs/guide/04-testing-framework.md) |
-| Current workflow changes and test results | [CR-002 completion](specs/changes/CR-002-completion.md) |
+| http://127.0.0.1:5173 | Open the application |
+| http://127.0.0.1:8000/api/health | Check database connectivity |
+| http://127.0.0.1:8000/docs | Browse the backend API |
 
-**Built with:** React · TypeScript · Bootstrap · FastAPI · SQL Server · JEV · local Ollama/Qwen.
+Keep the terminal running. **Ctrl+C** stops the UI and backend. On later visits, start Ollama if needed, then use the same app startup command. You do not need to repeat dependency installation or model downloads.
 
-Tests use a separate database, `agent_parser_cr001_test`. Follow the testing guide rather than running test or demo-reset commands against your working database.
+## Try your first file
+
+Save the following as `MEDICAID_TX_R100_ExampleClinic_20261019T090000.csv`. These are fictional example values:
+
+```csv
+Rendering NPI,Given Name,Surname,Internal Comment
+0123456789,Asha,Rao,For internal review
+```
+
+1. Open **Header Detection History**, choose **Medicaid Provider Demographics V1**, and upload the CSV.
+2. Review the header row, click **Extract Headers**, then **Save Header**.
+3. Open **Mapping Workspace** and click **Start Mapping** for the sheet. It shows progress as saved knowledge and available models are checked.
+4. Review the mapping grid. Use the dropdowns to select the standard fields in the example table above. For `Internal Comment`, choose `NO_VALID_MAPPING` if no output field applies. A fresh database has no previous approved file mappings; suggestions depend on the configured models and still need your review.
+5. **Save Draft**, enter a reviewer name, and **Approve File Mapping**. If approval is disabled, the explanation beside it identifies what needs attention and highlights affected columns.
+6. Download the approved **Mapping Excel** or **Mapping JSON** report from **Mapping History**. Reopen it later to inspect the saved decisions and revisions.
+
+**Mapping Workspace** tracks progress. **Header Detection History** owns header review. **Mapping History** owns mapping review and exports. **Canonical Columns** contains field definitions, and **Settings** shows configuration and index status.
+
+## Optional: enable JEV
+
+For the complete JEV → Qwen flow, use an active JEV API key and available account credit. In `backend/.env`, set:
+
+```dotenv
+LOCAL_ONLY=false
+JEV_ENABLED=true
+```
+
+Create the ignored file `backend/backend.env` and add:
+
+```dotenv
+JEVMODEL_API_KEY=your_key_here
+```
+
+Restart the backend after configuration changes. JEV handles unresolved columns in batches; columns it cannot confidently classify can continue to local Qwen. The mapping screen provides saved prompt/response popups and downloads after processing finishes. Keep real keys out of Git and frontend files.
+
+## If something does not start
+
+| Symptom | Check |
+|---|---|
+| Database unavailable | SQL Server is running; `.env` has your instance name; ODBC Driver 17 is installed; your Windows account can connect. |
+| Database health passes but tables are missing | Run the migration command from step 4. |
+| Port 5173 or 8000 is occupied | An app instance may already be running. Use it, or stop its terminal before starting another. |
+| Suggestions or Qwen are unavailable | Ollama is running, both models are downloaded, and the search index is ready. Manual dropdown choices remain available. |
+| JEV is skipped or fails | Check `LOCAL_ONLY`, the API key, and JEV account credit. Inspect the model-call popup for the saved result. |
+
+Local startup logs are in `.local/backend.stderr.log` and `.local/frontend.stderr.log`.
+
+## Go deeper
+
+- [Complete application explanation](docs/AGENT-MAPPER-EXPLAINED.md): architecture, tiers, vectors, AI examples, and every table.
+- [Visual database walkthrough](docs/ui/backend-tables-walkthrough.html): download and open the HTML file to follow records through all 24 tables.
+- [Documentation index](docs/guide/README.md): focused guides for the UI, backend, AI, and testing.
+- [Testing guide](docs/guide/04-testing-framework.md): tests use the separate `agent_parser_cr001_test` database and synthetic providers. Do not point test or demo-reset commands at your working database.
