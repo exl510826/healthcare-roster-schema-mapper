@@ -51,8 +51,10 @@ def require_current_extraction(
         sheet["source_sheet_id"] == str(sheet_id) for sheet in file["sheets"]
     ):
         raise HTTPException(404, "This file/sheet was not found. Reopen an uploaded file.")
-    state = file["extraction"]
-    if not state["mapping_enabled"] or state["sheet_id"] != str(sheet_id):
+    sheet = next(s for s in file["sheets"] if s["source_sheet_id"] == str(sheet_id))
+    state = project_extraction(file, [{**sheet, "is_selected": True}])
+    file = {**file, "extraction": state}
+    if not state["mapping_enabled"]:
         raise HTTPException(
             409, "Extract headers successfully for the selected sheet before mapping."
         )

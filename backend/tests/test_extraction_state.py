@@ -79,7 +79,7 @@ def stored(monkeypatch):
 
 
 def test_guard_exact_context_and_stale_links(stored):
-    assert require_current_extraction(None, FILE, SHEET, 2, 3) is stored
+    assert require_current_extraction(None, FILE, SHEET, 2, 3) == stored
     for revision, row in [(1, 3), (2, 4)]:
         with pytest.raises(HTTPException) as error:
             require_current_extraction(None, FILE, SHEET, revision, row)
@@ -112,7 +112,7 @@ def test_mapping_rechecks_revision_after_route_guard(monkeypatch):
     ],
 )
 def test_public_routes_block_before_inference(stored, suffix, method, body):
-    stored["extraction"]["mapping_enabled"] = False
+    stored["sheets"][0]["header_count"] = 0
     model = MagicMock(side_effect=AssertionError("No inference allowed"))
     app = create_app(
         connection_factory=MagicMock(), semantic_embed=model, jev_invoke=model, qwen_invoke=model

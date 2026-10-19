@@ -16,6 +16,7 @@ export type SourceHeader = {
   sample_values: string[]; neighbor_headers: { left: string | null; right: string | null };
 };
 export type Preview = {
+  suggestion_source?: string;
   suggested_header_row: number | null; detection_status: 'confident' | 'ambiguous' | 'no_candidate';
   candidate_scores: { row_index: number; score: number }[];
   rows: { row_index: number; values: string[] }[]; available_rows: number;

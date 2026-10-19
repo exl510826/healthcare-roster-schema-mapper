@@ -147,7 +147,7 @@ def test_mapping_reject_does_not_reject_file(api):
     )
 
 
-def test_multisheet_selection_gates_old_sheet(api):
+def test_multisheet_selection_preserves_independent_extractions(api):
     file, _ = upload(
         api, (FIXTURES / "multiple_sheets.xlsx").read_bytes(), f"cr001_{uuid4().hex}.xlsx"
     )
@@ -157,7 +157,7 @@ def test_multisheet_selection_gates_old_sheet(api):
     assert extract(api, first).status_code == 200
     assert api.get(second + "/mapping").status_code == 409
     assert extract(api, second, row=3).status_code == 200
-    assert api.get(first + "/mapping").status_code == 409
+    assert api.get(first + "/mapping").status_code == 200
     assert api.get(second + "/mapping").status_code == 200
     assert (
         api.get(second.replace(file["source_file_id"], str(uuid4())) + "/mapping").status_code

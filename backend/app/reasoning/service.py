@@ -5,6 +5,7 @@ from app.db.lob_defaults import defaults_for_catalogue
 from app.db.memory import lock_memory
 from app.reasoning.decision import decide_header
 from app.reasoning.provenance import build_ai_provenance, digest, sign_evidence
+from app.reasoning.sample_context import sample_context
 from app.reasoning.staging import stage_discovery
 from app.semantic.retrieval import prepare_retrieval, retrieve_sheet
 
@@ -22,6 +23,7 @@ def input_identity(header, context, row):
                     "neighbor_headers",
                 )
             },
+            "sample_context": sample_context(header),
             "context": {
                 key: context.get(key) for key in ("lob", "state", "provider_name", "roster_id")
             },

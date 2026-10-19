@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
@@ -13,6 +13,8 @@ const respond = (data: unknown, status = 200) => Promise.resolve(new Response(JS
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn((url: string) => url.endsWith('health')
     ? respond({ status: 'ok', database: 'connected' })
+    : String(url).includes('sheet-cards') ? respond({ cards: [], has_more: false })
+    : String(url).includes('sheet-runs') ? respond([])
     : String(url).startsWith('/api/files') ? respond([])
     : String(url).endsWith('/output-schemas') ? respond([])
     : String(url).includes('output-schemas/') ? respond({ source_lob: 'MEDICAID', version: 1, columns: [] })
@@ -28,15 +30,16 @@ async function navigate(hash: string) {
 }
 
 describe('application shell', () => {
-  it('renders all four navigation items and supports navigation', async () => {
+  it('renders all five navigation items and supports navigation', async () => {
     render(<App />);
-    for (const name of ['Mapping Workspace', 'Canonical Columns', 'Mapping History', 'Settings']) {
+    expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link').map(link => link.textContent?.replace(/^[▦◷≡⚙]/, ''))).toEqual(['Mapping Workspace', 'Header Detection History', 'Mapping History', 'Canonical Columns', 'Settings']);
+    for (const name of ['Mapping Workspace', 'Header Detection History', 'Mapping History', 'Canonical Columns', 'Settings']) {
       expect(screen.getByRole('link', { name })).toBeVisible();
     }
     await userEvent.click(screen.getByRole('link', { name: 'Canonical Columns' }));
     expect(await screen.findByRole('heading', { name: 'Canonical Columns' })).toBeVisible();
     await navigate('history');
-    expect(await screen.findByText('No mapping sessions yet')).toBeVisible();
+    expect(await screen.findByText(/No sheet mapping jobs yet/)).toBeVisible();
     await navigate('settings');
     expect(screen.getByText('Deterministic memory · human review')).toBeVisible();
   });
@@ -63,6 +66,8 @@ describe('application shell', () => {
   it('shows database failure and can retry successfully', async () => {
     vi.mocked(fetch).mockImplementation((url) => String(url).endsWith('health')
       ? respond({ status: 'ok', database: 'connected' })
+    : String(url).includes('sheet-cards') ? respond({ cards: [], has_more: false })
+    : String(url).includes('sheet-runs') ? respond([])
     : String(url).startsWith('/api/files') ? respond([])
     : String(url).endsWith('/output-schemas') ? respond([])
     : String(url).includes('output-schemas/') ? respond({ source_lob: 'MEDICAID', version: 1, columns: [] })

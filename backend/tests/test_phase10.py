@@ -143,7 +143,7 @@ def test_local_only_blocks_even_injected_hosted_caller():
     assert calls == [] and result["jev"]["status"] == "disabled"
 
 
-def test_hosted_payload_contains_no_samples_file_or_provider_name():
+def test_hosted_payload_contains_only_bounded_samples_and_no_provider_name():
     settings = load_reasoning_settings({})
     payload = build_jev_payload(
         {"normalized_header": "npi", "sample_values": ["PRIVATE_ROW"], "neighbor_headers": {}},
@@ -152,7 +152,8 @@ def test_hosted_payload_contains_no_samples_file_or_provider_name():
         settings,
     )
     serialized = json.dumps(payload)
-    assert "PRIVATE_ROW" not in serialized and "PRIVATE_VENDOR" not in serialized
+    assert payload["state"]["sample_values"] == ["PRIVATE_ROW"]
+    assert "PRIVATE_VENDOR" not in serialized
     assert "lob_target" not in payload["state"]
 
 
@@ -175,7 +176,10 @@ def test_jev_http_failures_are_safe(monkeypatch, status):
         "local_only": False,
         "jev_key": "synthetic-key",
     }
-    assert invoke_jev({}, [candidate()], settings) == {"status": "unavailable"}
+    assert invoke_jev({}, [candidate()], settings) == {
+        "status": "unavailable",
+        "http_status": status,
+    }
 
 
 @pytest.mark.parametrize(

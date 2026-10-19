@@ -1,513 +1,660 @@
-# 6. Terms, database and the four memory tiers
+# Tables, UI connections and the four memory tiers
 
-[Guide index](README.md) · [AI after memory](05-ai-usage.md)
+[Guide index](README.md) · [Main guide](../AGENT-MAPPER-EXPLAINED.md)
 
+Updated 18 October 2026. Read the page/table map first, then the file hierarchy and the 24 table descriptions. The final appendix lists actual SQL foreign keys for a data engineer who wants the full relationship detail.
 
-## Find a topic
+## Technical words, translated
 
-- [6.1 Understand the names using one column](#61-understand-the-names-using-one-column)
-- [6.2 Three different IDs and three different version counters](#62-three-different-ids-and-three-different-version-counters)
-- [6.3 Database relationships and every table's job](#63-database-relationships-and-every-tables-job)
-- [6.4 Memory is a search for reviewed evidence](#64-memory-is-a-search-for-reviewed-evidence)
-- [6.5 First understand the structure fingerprint](#65-first-understand-the-structure-fingerprint)
-- [6.6 Tier 0 — exact structure and position](#66-tier-0--exact-structure-and-position)
-- [6.7 Tier 1 — same roster context and exact normalized header](#67-tier-1--same-roster-context-and-exact-normalized-header)
-- [6.8 Tier 2 — similar structure using multiset Jaccard](#68-tier-2--similar-structure-using-multiset-jaccard)
-- [6.9 Duplicate/blank protection outside Tier 0](#69-duplicateblank-protection-outside-tier-0)
-- [6.10 Tier 3 — reviewed registry, with scope precedence](#610-tier-3--reviewed-registry-with-scope-precedence)
-- [6.11 Positive and negative memory](#611-positive-and-negative-memory)
-- [6.12 Memory lifecycle and projection](#612-memory-lifecycle-and-projection)
-- [6.13 End-to-end tier trace example](#613-end-to-end-tier-trace-example)
-- [6.14 All 33 V1 pairs](#614-all-33-v1-pairs)
-- [6.15 Transformation metadata versus an output engine](#615-transformation-metadata-versus-an-output-engine)
-- [6.16 Historical data and maintenance boundaries](#616-historical-data-and-maintenance-boundaries)
-
-## 6.1 Understand the names using one column
-
-```text
-Source file says:     NPI 1
-Normalized spelling: npi 1
-Internal meaning:    PROVIDER_NPI
-Final output name:   NPI
-Business context:    MEDICAID
-Grouping category:   Provider Identifier
-```
-
-| Term | Meaning | Common misunderstanding |
+| Word | Meaning here | Example |
 |---|---|---|
-| Raw Col | Exact incoming header. | It is not replaced when you choose a canonical. |
-| Normalized header | Cleaned spelling used for deterministic matching/query context. | It is not the canonical meaning. |
-| Canonical / Standardized Col | Stable internal field definition. | It is not necessarily the external output name. |
-| LOB Target | Exact configured output column for new V1 work. | `Demographics` is a category, not V1's NPI output. |
-| Source LOB | Source business/product context. | MEDICAID is not a target column. |
-| Domain/category | Metadata grouping canonical definitions. | Provider Network is not an output target just because it is a domain. |
-| Output schema | Versioned set of expected output columns/pairs. | Choosing one does not run row transformation. |
-| Provenance | Evidence explaining where a saved answer came from. | It is not hidden model chain-of-thought. |
-| Active | Available to current use, subject to other checks. | An inactive record is not physically deleted. |
-| Archived | Hidden from normal current-file views. | History can still exist and be read. |
+| API | A backend address the UI asks to do something. | Save Draft sends a PUT request. |
+| ID | A stable identifier for an exact record. | Two NPI labels in A/B have different header IDs. |
+| Primary key | The field(s) that identify one table row. | `source_file_id`. |
+| Foreign key | A stored link SQL checks against an existing parent. | Sheet points to its file. |
+| JSON | Structured text containing named values/lists. | One run's `rows_json` contains its draft rows. |
+| Snapshot | A saved copy of information at a point in time. | Approved M1 report stays fixed. |
+| Transaction | Writes that commit together or roll back together. | Whole-sheet approval. |
+| Checkpoint | Saved progress used to continue safely. | JEV result saved before Qwen starts. |
+| Provenance | Evidence of where an answer came from. | Tier, model, candidate rank, original advice and human changes. |
+| Catalogue | The field/output dictionary. | PROVIDER_NPI defaults to NPI. |
+| Index | A versioned collection of search vectors. | One compatible vector per canonical. |
+| Calibration | Checking score reliability with independent labelled examples. | Does a high score actually have a low observed error rate? |
+| Active / inactive | Available now / retained but not used as current evidence. | A retired registry entry stays in history. |
+| Archived | Hidden from ordinary current lists, with retained history. | A deliberately archived demo upload. |
 
-### Normalization example
+## Page → API → table map
 
-```text
-" NPI_1 " → "npi 1"
-"NPI-1"   → "npi 1"
-"NPI1"    → "npi1"
+“Read” means load existing records. “Write” means create or update records after an action. Some tables are read indirectly by the backend rules or models.
+
+| Page/action | Main API | Tables read | Tables written |
+|---|---|---|---|
+| Workspace: show/refresh progress | `GET /api/sheet-cards` | `source_files`, `source_sheets`, `source_headers`, `sheet_workflows`, `header_confirmations`, `sheet_mapping_runs` | None for status refresh. |
+| Header History: choose output | `GET /api/output-schemas` | `output_schemas` | Browser remembers selection; no new SQL file yet. |
+| Upload | `POST /api/files` | Output definition; prior confirmations for reuse | New `source_files` and `source_sheets`; a successful reuse also writes fresh headers, workflow, confirmation, fingerprint and audit. |
+| Header preview | `GET /api/files/{file}/sheets/{sheet}/preview` | File/sheet/workflow state; original local file | None. |
+| Extract Headers | `POST .../extract` | File/sheet and original local file | `source_headers`, `source_sheets`, `source_files`, `structure_fingerprints`; re-extraction also records audit. |
+| Save Header / Reject / Reopen | `POST .../workflow/confirm`, `/reject`, `/reopen` | Current extraction/workflow | `sheet_workflows`, `audit_events`; Save Header adds a fixed `header_confirmations` record. |
+| Start/resume mapping | `POST .../workflow/runs` | Source, catalogue, memory, index and policy inputs | `sheet_mapping_runs`, `model_call_captures`, `audit_events`; clear model discoveries can also update `tier3_mapping_staging`. |
+| Mapping editor: load/progress | `GET /api/sheet-runs/{run}` and mapping lookup | Run rows plus source/catalogue | Reads saved results. The editor may separately ensure/resume an unfinished job. |
+| Inspect/download JEV or Qwen calls | `GET /api/sheet-runs/{run}/model-calls` and `/download` | `sheet_mapping_runs`, `source_headers`, `model_call_captures` | None. No provider is called. |
+| Save Draft | `PUT /api/sheet-runs/{run}` | Current run, source and allowed field relationships | `sheet_mapping_runs`, `audit_events`. It does not approve `mapping_decisions`. |
+| Approve File Mapping | `POST /api/sheet-runs/{run}/approve` | Whole run, current rules/catalogue/source/memory | `mapping_decisions`, `approved_mapping_memory`, `sheet_mapping_runs` and `audit_events`, together. |
+| Header or mapping export | `GET .../headers-export` or `/sheet-runs/{run}/export` | The chosen saved snapshot | Adds an `export_generated` audit event; does not change the approved answer. |
+| Catalogue save/import | Catalogue APIs | Definitions/targets/current version | Catalogue tables, `catalogue_versions`, `audit_events`. |
+| Settings: Rebuild Index | `POST /api/semantic/rebuild` | Current catalogue and local model | `semantic_index_versions`, `canonical_embeddings`. |
+| Settings: approve discovery | Tier 3 review API | Pending discovery, scope, active definitions | `tier3_mapping_staging`, `tier3_mapping_registry`, `audit_events`. |
+
+The exact current sheet prefix is `/api/files/{file}/sheets/{sheet}`. Curly-braced values are real IDs supplied by the app.
+
+## The main file-to-decision hierarchy
+
+```mermaid
+flowchart TD
+  F["source_files<br/>one upload"] --> S["source_sheets<br/>one row per worksheet"]
+  S --> H["source_headers<br/>one row per physical column and extraction"]
+  S --> W["sheet_workflows<br/>current confirmation/rejection state"]
+  S --> HC["header_confirmations<br/>fixed saved header snapshots"]
+  S --> R["sheet_mapping_runs<br/>M1, M2, ...; draft rows and approved snapshots"]
+  R --> Calls["model_call_captures<br/>actual JEV/Qwen requests and visible answers"]
+  Calls --> Popup["Mapping editor popup<br/>read-only .txt / .md downloads"]
+  S --> FP["structure_fingerprints<br/>header-layout signatures"]
+  H --> D["mapping_decisions<br/>reviewed outcome for a header"]
+  D --> M["approved_mapping_memory<br/>usable reviewed evidence"]
+  FP --> M
+  R -.->|"approval writes decisions through backend"| D
+  R -.->|"row IDs inside rows_json"| H
+  D -.-> A["audit_events<br/>history of changes"]
+  W -.-> A
+  R -.-> A
 ```
 
-The last spelling does not become `npi 1` through abbreviation expansion; those variants can still share a canonical through configured/reviewed aliases. Normalization alone does not know healthcare semantics.
-
-## 6.2 Three different IDs and three different version counters
-
-### IDs
-
-```text
-source_header_id       → exact physical incoming column
-canonical_id           → stable internal definition
-lob_target_id          → configured output column
-```
-
-Two source columns can have identical raw text but different header IDs. Two labels can refer to the same canonical ID. IDs make those situations explicit.
-
-### Versions
-
-| Counter | Changes when | Example |
-|---|---|---|
-| Extraction revision | You create a new extraction for a sheet. | Row 4 extraction replaced by row 5 extraction. |
-| Mapping revision | One decision meaningfully changes. | Draft saved, then approved. |
-| Catalogue version | Definitions/aliases/targets/config meaningfully change. | Add an alias to PROVIDER_NPI. |
+Solid arrows in this diagram follow stored parent/child references. Dashed arrows show application flow or IDs inside JSON. **There is no direct `run_id` foreign key in `mapping_decisions`.** The backend connects a run to decisions through its sheet, extraction, header IDs and approved snapshot.
 
 Example:
 
 ```text
-Sheet extraction revision = 2
-Column A decision revision = 4
-Decision saved using catalogue version = 17
+File F1
+  Sheet S1: Provider_Demographics
+    Extraction H1
+      column A = header HA1
+      column B = header HB1
+    Confirmation C1 confirms H1
+    Mapping M1 contains draft choices for HA1/HB1
+    Approve M1 → decisions DA1/DB1 + fixed M1 snapshot + reviewed memory
 ```
 
-These are independent numbers. Mapping revision 4 does not mean four files were uploaded.
+`F1`, `S1`, `HA1` and similar short labels explain relationships. Actual source/run IDs are UUIDs.
 
-## 6.3 Database relationships and every table's job
+## The independent version numbers
 
-The database is `agent_parser`; application tables are under schema `agent_mapper`.
-
-**Primary key (PK):** identifies a row. **Foreign key (FK):** points to an existing related row. **Unique rule:** prevents a duplicate identity. **Index:** speeds a lookup; it is not itself proof that a feature is connected.
-
-```text
-output_schemas ──< lob_targets <── canonical default target
-                         ↑
-              canonical_lob_applicability
-                         ↑
-                 canonical_columns ──< canonical_aliases
-                         │
-                         └── canonical_transformation_rules
-
-source_files ──< source_sheets ──< source_headers ──1 mapping_decisions
-                       │               │                    │
-                       │               └────────────────────┤
-                       └──< structure_fingerprints           │
-                                      ↑                     │
-                                      └── approved_mapping_memory
-
-tier3_mapping_staging ── human promotion ──> tier3_mapping_registry
-catalogue_versions ──> saved decision/evidence/index versions
-semantic_index_versions ──< canonical_embeddings
-mapping_policy_versions ──> policy evidence in provenance/audit
-```
-
-`──<` means one parent can have many children. The mapping decision relationship is at most one current decision per source-header ID.
-
-### A. Definitions and output configuration
-
-| Table | Important fields | Written/read in the app | Example record purpose |
-|---|---|---|---|
-| `canonical_columns` | canonical_id/name, domain, data_type, active, default_lob_target_id, definitions/JSON metadata | Catalogue Save/seed; selectors, defaults, search and rules read it. | Defines PROVIDER_NPI and its NPI default. |
-| `canonical_aliases` | alias_id, canonical_id, text, normalized alias, type, active | Catalogue Save/import; catalogue search and retrieval documents read it. | `NPI 1` is an alias of PROVIDER_NPI. |
-| `lob_targets` | target ID/name, lob/entity/state, schema ID, ordinal, output type, active | Catalogue/seed writes; mapping/schema/export read it. | V1 output NPI at configured order/type. |
-| `canonical_lob_applicability` | canonical_id, lob_target_id, active | Catalogue writes; defaults/memory/schema/rules read it. | PROVIDER_NPI is allowed to target NPI. |
-| `output_schemas` | ID, source_lob, schema_name, version, active, manifest hash | Seed/config setup writes; upload/schema/scoping reads. | MEDICAID_PROVIDER_DEMOGRAPHICS_V1. |
-| `canonical_transformation_rules` | canonical_id, rule_version, description, rules_json | V1 seeding writes; schema display reads descriptions. | Trim NPI/preserve text/ten-digit rule metadata. |
-| `catalogue_versions` | version ID/number, snapshot JSON/hash, summary, time | Real catalogue changes append snapshots; history/index/evidence reads. | Complete configuration at version 17. |
-
-Aliases are not automatically Tier 3 registry records. Catalogue aliases help browsing/semantic documents. Tier 3 lookup reads separately reviewed registry knowledge. The V1 seeding workflow deliberately promotes curated aliases into that registry.
-
-### B. Source structure and saved work
-
-| Table | Important fields | Written/read in the app | Example record purpose |
-|---|---|---|---|
-| `source_files` | file ID/name/token/hash/type/size/status, parsed context, schema, demo/archive fields | Upload writes; workspace/history/memory read. | One uploaded workbook, not one provider row. |
-| `source_sheets` | sheet ID/file ID/name/index, selected header row, current extraction revision | Upload/extraction writes; preview/workspace reads. | Providers sheet in that workbook. |
-| `source_headers` | header ID/sheet ID/position/raw/normalized/type/samples/neighbors, extraction revision/active/superseded time | Extraction writes; UI/mapping/memory/models read context. | Column A from extraction revision 2. |
-| `mapping_decisions` | decision ID/header ID, canonical/target, status/tier/reason/confidence, catalogue/revision/provenance/review time | Governed save writes; workspace/history/export/projection read. | Human-reviewed answer for column A. |
-| `audit_events` | event/operation IDs, entity/event type, actor, before/after/metadata, catalogue/time | Governed operations append; History/export read. | Draft changed to Approved. |
-
-The app does not store every provider row as a row in `source_headers`. The full source remains in local file storage. SQL stores structural context and limited samples.
-
-Audit snapshots avoid full source rows/sample collections. An append-only SQL trigger rejects normal UPDATE/DELETE against audit events. Baseline events explicitly identify the start of authoritative audit tracking.
-
-### C. Reusable evidence
-
-| Table | Important fields | Runtime role | Example |
-|---|---|---|---|
-| `structure_fingerprints` | fingerprint ID, sheet/extraction revision, exact hash, ordered JSON, multiset JSON, header count | Tier 0 structure identity; Tier 2 overlap. | Signature for `[npi, first name, zip]`. |
-| `approved_mapping_memory` | entry ID, decision/revision/header/fingerprint references, normalized header, canonical/target/kind, context, active/invalidation | Derived reviewed evidence for Tier 0–2. | Approved NPI meaning for a historical structure. |
-| `tier3_mapping_staging` | staging ID/header/outcome/scope/schema, discovery/model/evidence, review state, occurrence data, archive flag | Human review queue; not direct matching evidence. | New AI-discovered alias awaiting review. |
-| `tier3_mapping_registry` | registry ID/header/outcome/scope/schema, source staging ID, active/support metadata | Tier 3 runtime lookup only. | Approved global-within-V1 `npi type 1`. |
-
-### D. Models, policy and setup
-
-| Table | Important fields | Runtime role | Example |
-|---|---|---|---|
-| `semantic_index_versions` | index ID, catalogue/model/revision/dimension/templates/status/hash/count | Chooses compatible current ready search index. | Ready index with 33 canonical vectors. |
-| `canonical_embeddings` | embedding/index/canonical IDs, content hash, vector bytes/dimension/dtype | Exact cosine retrieval. | 1024 normalized float32 values for PROVIDER_NPI. |
-| `mapping_policy_versions` | policy/rule versions, threshold/calibration/config JSON, active/time | Rule evaluation and eligibility; one active version. | Uncalibrated policy requiring individual review. |
-| `applied_scripts` | kind/version/checksum/applied time | Explicit migration/seed ledger; not automatic startup migration. | Records that migration 011 was applied. |
-
-These groups cover all 20 application tables. Policy evaluations are in decision provenance/audit; there is no required separate `mapping_policy_evaluations` table in this implementation.
-
-### Key integrity rules, with the problem they prevent
-
-| Rule | Prevents |
-|---|---|
-| One decision per source_header_id | Two competing current records for the same physical source column. |
-| Unique sheet + extraction revision + position | Duplicate position identities within one extraction. |
-| Unique fingerprint per sheet/extraction revision | Repeated fingerprint creation for the same extraction. |
-| Unique memory per decision/revision | Duplicate projection of one reviewed revision. |
-| Canonical/target/header/catalogue FKs | References to nonexistent records. |
-| Positive/negative outcome checks | No Mapping with a non-NULL target, or incomplete normal mapping. |
-| Unique index/canonical embedding | Duplicate canonical vector in one index. |
-| Vector byte-size/dimension/dtype checks | Inconsistent stored embedding representation. |
-| Unique active policy + immutable config trigger | Multiple active policy versions or rewritten old policy definitions. |
-| Unique V1 output name/order within schema | Two output columns sharing the same identity/order. |
-
-## 6.4 Memory is a search for reviewed evidence
-
-Memory does not mean “anything ever saved.” It means usable reviewed evidence selected under the tier's rules.
-
-```text
-Current header + current structure + file context + schema
-                          ↓
-                    Tier 0 → 1 → 2 → 3
-                          ↓
-        matched / conflict / no_match / skipped
-```
-
-| Result | Meaning | Next step |
+| Version | Changes when | Example |
 |---|---|---|
-| matched | All selected evidence agrees on one outcome. | Return suggestion; stop broader tiers. |
-| conflict | Relevant trusted outcomes disagree. | Stop; do not let broader tiers/models overrule it. |
-| no_match | No usable answer at this tier. | Continue where allowed. |
-| skipped | Tier does not safely apply. | Continue only under the resolver's rules. |
+| Header extraction `H` | You re-extract a sheet. | H1 → H2. |
+| Sheet mapping `M` | You create a new mapping revision through Edit/Re-run/Retry AI. | H1/M1 → H1/M2. |
+| Run `edit_version` | The saved run changes, including progress or edits. | Reject an older browser's save to avoid overwriting newer work. |
+| Per-header decision revision | A reviewed decision meaningfully changes. | Decision revision 1 → 2 after a later approval changes it. |
+| Catalogue version | Field configuration changes. | C17 → C18 after an alias edit. |
+| Policy/index versions | Rules or search configuration are versioned. | Preserve which evidence supported an answer. |
 
-An outcome includes **decision kind + canonical ID + target ID**. Two entries with the same canonical but different targets still disagree.
+**Save Draft does not mean M2.** It edits the same draft M1. **Edit Mapping** on an approved M1 creates an editable M2. **Re-run Mapping** creates a new run and can invoke providers again. **Retry AI** creates a new revision but resets only the selected unresolved/no-mapping columns; other saved choices are copied unchanged.
 
-The resolver excludes the current source header's own decision as corroboration. Otherwise a row could “prove itself correct” merely by existing.
+## Every table explained
 
-## 6.5 First understand the structure fingerprint
+The current `agent_mapper` schema contains **24 tables**. A database schema is a named container for related tables; here the database is `agent_parser` and the container is `agent_mapper`.
 
-Example normalized ordered structure:
+Each entry below names the stored record, its links, its writers and its visible use. A table can matter even when it has no editing page.
 
-```json
-[[0,"npi"],[1,"address"],[2,"address"],[3,""]]
+### How the catalogue connects to a mapping
+
+```mermaid
+flowchart LR
+  OS["output_schemas"] --> LT["lob_targets"]
+  OS --> SF["source_files"]
+  CC["canonical_columns"] --> CA["canonical_aliases"]
+  CC --> TR["canonical_transformation_rules"]
+  CC --> Pair["canonical_lob_applicability"]
+  LT --> Pair
+  CC -.->|"default_lob_target_id points to target"| LT
+  CC --> MD["mapping_decisions"]
+  LT --> MD
+  SH["source_headers"] --> MD
 ```
 
-The backend serializes that deterministically and hashes it. It preserves position, order, duplicate count, blanks and total column count.
+Example: the source file selects V1. V1 owns target `NPI`. `PROVIDER_NPI` lists `NPI` as its default and allowed target. A reviewed source header decision points to that canonical and target. The canonical/output names can differ without changing the meaning.
+
+### Memory, search, policy and history connections
+
+```mermaid
+flowchart TD
+  Decision["mapping_decisions"] --> Memory["approved_mapping_memory<br/>Tier 0–2 evidence"]
+  Fingerprint["structure_fingerprints"] --> Memory
+  Staging["tier3_mapping_staging<br/>pending discovery"] -->|"separate human review"| Registry["tier3_mapping_registry<br/>Tier 3 lookup"]
+  Catalogue["catalogue_versions"] --> Index["semantic_index_versions"]
+  Index --> Vectors["canonical_embeddings"]
+  Canonical["canonical_columns"] --> Vectors
+  Policy["mapping_policy_versions"] -.->|"rule results captured in evidence"| Decision
+  Decision -.-> Audit["audit_events"]
+  Catalogue -.-> Audit
+  Setup["applied_scripts"] -.->|"records schema setup; not a UI workflow step"| Catalogue
+```
+
+This second diagram is a business flow map, not a complete foreign-key diagram. For example, promoting staging is an application operation; the resulting registry record has `approved_from_staging_id`. Policy evidence is versioned in saved JSON rather than connected through a direct policy FK on each decision.
+
+### File, sheet, workflow and reviewed-work tables
+
+#### `source_files`
+
+**Purpose:** One uploaded file and its business context.
+
+| Question | Answer |
+|---|---|
+| Main fields | `source_file_id`, `file_hash`, `stored_filename`, `output_schema_id` |
+| Connected to | Output schema through output_schema_id. |
+| Who writes it? | Upload creates it; extraction changes parse status. |
+| Where do I see its effect? | Header History and Workspace cards, file preview, history and memory context. |
+
+**Example:** F1 is ExampleCare.xlsx; its full bytes live under a generated local filename, not inside this SQL row.
+
+#### `source_sheets`
+
+**Purpose:** One worksheet discovered inside an upload.
+
+| Question | Answer |
+|---|---|
+| Main fields | `source_sheet_id`, `source_file_id`, `sheet_name`, `current_extraction_revision` |
+| Connected to | source_files through source_file_id. |
+| Who writes it? | Upload discovers it; extraction updates header row and extraction revision. |
+| Where do I see its effect? | Header editor, sheet cards and mapping eligibility. |
+
+**Example:** F1 has Provider_Demographics and Instructions; each has a different sheet ID.
+
+#### `source_headers`
+
+**Purpose:** One physical source column for one extraction revision.
+
+| Question | Answer |
+|---|---|
+| Main fields | `source_header_id`, `source_sheet_id`, `column_index`, `extraction_revision`, `active` |
+| Connected to | source_sheets through source_sheet_id. |
+| Who writes it? | Extract Headers, re-extraction, or confirmed-header reuse. |
+| Where do I see its effect? | Header preview/details; mapping grid; memory/model input; final decisions. |
+
+**Example:** Column A in H1 is NPI. Column A in H2 gets a fresh ID. A second NPI label in B is another record.
+
+#### `sheet_workflows`
+
+**Purpose:** The current header confirmation/rejection state for a sheet.
+
+| Question | Answer |
+|---|---|
+| Main fields | `source_sheet_id`, `confirmed_revision`, `rejected`, `sheet_type`, `state_version` |
+| Connected to | At most one row per source_sheets row, using the same sheet ID. |
+| Who writes it? | Save Header, Reject, Reopen, or confirmed-header reuse. |
+| Where do I see its effect? | Headers Saved / Pending / Rejected labels; server-side gate before mapping. |
+
+**Example:** confirmed_revision=1 points to current H1; rejected=1 locks mapping. This is a pointer/state record, not the full header snapshot.
+
+#### `header_confirmations`
+
+**Purpose:** A fixed copy of the headers a person confirmed, or the system reused from such a confirmation.
+
+| Question | Answer |
+|---|---|
+| Main fields | `confirmation_id`, `source_sheet_id`, `extraction_revision`, `snapshot_json` |
+| Connected to | source_sheets through source_sheet_id; unique sheet/extraction pair. |
+| Who writes it? | Save Header or confirmed-header reuse creates a snapshot. |
+| Where do I see its effect? | Header reports, current confirmation checks and duplicate-file reuse. |
+
+**Example:** C1 stores H1 row 3 and its headers. A reuse record keeps reused_from in JSON. Normal UPDATE/DELETE is blocked.
+
+#### `sheet_mapping_runs`
+
+**Purpose:** One mapping revision for a sheet: progress, draft choices and eventual approved result.
+
+| Question | Answer |
+|---|---|
+| Main fields | `run_id`, `source_sheet_id`, `extraction_revision`, `mapping_revision`, `rows_json`, `approved_snapshot_json` |
+| Connected to | source_sheets and catalogue_versions; source-header links are inside rows_json, not a separate FK per JSON item. |
+| Who writes it? | Start/resume/checkpoints, Save Draft, Edit/Re-run/Retry AI, and final sheet approval. |
+| Where do I see its effect? | Workspace progress, mapping grid, Mapping History, metrics and approved reports. |
+
+**Example:** M1 may contain 16 draft rows in rows_json while mapping_decisions has no new approved rows. Approval freezes approved_snapshot_json.
+
+#### `model_call_captures`
+
+**Purpose:** Keep the actual bounded request and visible answer for each JEV/Qwen call made by the current sheet batch worker.
+
+| Question | Answer |
+|---|---|
+| Main fields | `request_id`, `run_id`, `provider`, `attempt`, `status`, `header_ids_json`, `request_json`, `response_json`, start/end time and duration. |
+| Connected to | SQL foreign key `run_id` → `sheet_mapping_runs.run_id`. The header IDs inside JSON identify the source columns in that batch; these JSON links are checked by the application. |
+| Who writes it? | The worker saves `started` before calling the provider, then saves the visible response or a safe timeout/failure marker. Completed captures cannot be edited/deleted through normal SQL. |
+| Where do I see it? | Mapping editor → **JEV prompts & responses** / **QWEN prompts & responses** → popup and `.txt` / `.md` downloads. Opening/downloading is read-only and makes no model call. |
+
+**Example:** JEV call J1 includes columns A–D. One record stores the four questions. Qwen call Q1 might include only C/D. Both link to M1; they do not create approved decisions. A selective retry in M2 can show the retained M1 evidence with its original revision label.
+
+Captures begin with migration 014 and the updated worker. Older prompts are not rebuilt from today's data. Memory-resolved columns have no new model request. Private thinking, API keys, Authorization headers and arbitrary error bodies are excluded. Unstructured Qwen output is replaced by an omission marker; supported final JSON fields are kept. Limited/masked samples can still contain sensitive text: treat downloads as business data.
+
+#### `mapping_decisions`
+
+**Purpose:** The official per-header mapping outcome used by the existing decision/history system.
+
+| Question | Answer |
+|---|---|
+| Main fields | `mapping_decision_id`, `source_header_id`, `standardized_col_id`, `lob_target_id`, `revision_number`, `provenance_json` |
+| Connected to | source_headers, canonical_columns, lob_targets and catalogue_versions. |
+| Who writes it? | Current workflow: whole-sheet approval. Legacy APIs also retain their earlier governed save contract. |
+| Where do I see its effect? | Approved report snapshots capture these results; legacy audit/history and memory use them. |
+
+**Example:** HA1 is reviewed as PROVIDER_NPI → NPI. At most one current decision row exists per header ID; old changes are kept in audit/snapshots.
+
+#### `audit_events`
+
+**Purpose:** The change log: what happened, when, by whom and with which before/after evidence.
+
+| Question | Answer |
+|---|---|
+| Main fields | `audit_event_id`, `operation_id`, `entity_type`, `entity_id`, `event_type`, `metadata_json` |
+| Connected to | Catalogue version has an FK. entity_id identifies different record types; it is not one universal FK. |
+| Who writes it? | Confirmation, rejection, draft saves, approvals, configuration changes, staging reviews and exports append events. |
+| Where do I see its effect? | Legacy history/timelines; backend investigations. Sheet history cards are run snapshots, not a full generic audit browser. |
+
+**Example:** mapping_sheet_approved links to a run in metadata. Several events can share an operation ID. Normal edits/deletes of audit rows are blocked.
+
+#### `structure_fingerprints`
+
+**Purpose:** A saved signature of a sheet header layout.
+
+| Question | Answer |
+|---|---|
+| Main fields | `structure_fingerprint_id`, `source_sheet_id`, `extraction_revision`, `exact_structure_hash`, `header_multiset_json` |
+| Connected to | source_sheets; unique sheet/extraction pair. |
+| Who writes it? | Header extraction or reuse writes it. |
+| Where do I see its effect? | Tier 0 exact-layout comparison and Tier 2 overlap. No separate fingerprint editing screen. |
+
+**Example:** [npi, first name, zip] has one ordered signature. Moving Zip changes that signature. This is different from the whole-file byte hash.
+
+#### `approved_mapping_memory`
+
+**Purpose:** Reusable evidence derived from reviewed decisions.
+
+| Question | Answer |
+|---|---|
+| Main fields | `memory_entry_id`, `mapping_decision_id`, `mapping_revision_number`, `source_header_id`, `structure_fingerprint_id`, `active` |
+| Connected to | mapping_decisions, source_headers, structure_fingerprints, canonical_columns, lob_targets and catalogue_versions. |
+| Who writes it? | Synchronized with reviewed decision changes; controlled maintenance can rebuild it. |
+| Where do I see its effect? | Automatic Tier 0–2 lookup; its result appears in Tier Used and reasoning. |
+
+**Example:** Approved HA1 supplies reusable NPI meaning. A run draft alone does not create this evidence. Obsolete entries are marked inactive rather than losing history.
+
+#### `tier3_mapping_staging`
+
+**Purpose:** A review queue for discovered or manually proposed reusable knowledge.
+
+| Question | Answer |
+|---|---|
+| Main fields | `tier3_staging_id`, `normalized_header`, `review_status`, `output_schema_id`, `occurrence_count`, `provenance_json` |
+| Connected to | Optional source header/decision/index references; canonical, target and output-schema FKs. |
+| Who writes it? | Clear model discoveries may create/update pending entries before sheet approval; Settings can stage and review entries. |
+| Where do I see its effect? | Settings → staging entries. Pending/rejected entries do not answer runtime Tier 3 lookups. |
+
+**Example:** national prov identifier → PROVIDER_NPI is pending. Repeated identical pending discoveries can increase occurrence_count.
+
+#### `tier3_mapping_registry`
+
+**Purpose:** The active, separately reviewed dictionary used by Tier 3.
+
+| Question | Answer |
+|---|---|
+| Main fields | `tier3_mapping_id`, `normalized_header`, `approved_from_staging_id`, `output_schema_id`, `active` |
+| Connected to | tier3_mapping_staging, canonical_columns, lob_targets and output_schemas. |
+| Who writes it? | Settings staging approval promotes knowledge; registry activation/deactivation changes runtime availability. |
+| Where do I see its effect? | Settings registry view and future mapping jobs after Tier 0–2 miss. |
+
+**Example:** The reviewed V1 phrase npi type 1 maps to PROVIDER_NPI in its permitted scope. Global means within that output-schema partition.
+
+### Field and output definition tables
+
+#### `output_schemas`
+
+**Purpose:** The named business output definition and its version.
+
+| Question | Answer |
+|---|---|
+| Main fields | `output_schema_id`, `source_lob`, `schema_name`, `version`, `active` |
+| Connected to | Parent for source_files, lob_targets and scoped Tier 3 records. |
+| Who writes it? | Versioned setup/configuration; no normal UI wizard creates a new schema. |
+| Where do I see its effect? | Header History output selector, Settings output reference, mapping scoping. |
+
+**Example:** MEDICAID_PROVIDER_DEMOGRAPHICS_V1 identifies the frozen 33-field output. Selecting it before upload does not yet create a source file.
+
+#### `canonical_columns`
+
+**Purpose:** The field dictionary: stable business meanings.
+
+| Question | Answer |
+|---|---|
+| Main fields | `canonical_id`, `canonical_name`, `data_type`, `default_lob_target_id` |
+| Connected to | Default points to lob_targets; allowed pairs are in canonical_lob_applicability. |
+| Who writes it? | Canonical Columns save/import and controlled setup. |
+| Where do I see its effect? | Canonical dropdowns, Top-K definitions, rule checks and output reference. |
+
+**Example:** PROVIDER_NPI means the provider national identifier. Its default target is NPI; Provider Identifier is only its category.
+
+#### `canonical_aliases`
+
+**Purpose:** Other spellings and abbreviations attached to a canonical definition.
+
+| Question | Answer |
+|---|---|
+| Main fields | `alias_id`, `canonical_id`, `alias_text`, `normalized_alias`, `alias_type`, `active` |
+| Connected to | canonical_columns through canonical_id. |
+| Who writes it? | Canonical editor/import. |
+| Where do I see its effect? | Catalogue search and canonical embedding-document construction. |
+
+**Example:** NPI 1 and Rendering NPI enrich the NPI definition. Adding an alias alone does not approve a Tier 3 entry.
+
+#### `lob_targets`
+
+**Purpose:** Exact external output fields, with order, type and schema.
+
+| Question | Answer |
+|---|---|
+| Main fields | `lob_target_id`, `lob_target_name`, `output_schema_id`, `ordinal_position`, `output_data_type` |
+| Connected to | output_schemas; referenced by canonical defaults, allowed pairs and decisions. |
+| Who writes it? | LOB-target management or versioned setup. |
+| Where do I see its effect? | Output-target dropdown, Settings output list and mapping reports. |
+
+**Example:** medicaid.v1.NPI names output NPI, belongs to Medicaid V1 and has a configured output order/type.
+
+#### `canonical_lob_applicability`
+
+**Purpose:** The allowed canonical/output combinations.
+
+| Question | Answer |
+|---|---|
+| Main fields | `canonical_id`, `lob_target_id`, `active` |
+| Connected to | Bridge between canonical_columns and lob_targets. |
+| Who writes it? | Canonical management/import within frozen-schema rules. |
+| Where do I see its effect? | Allowed target dropdown and backend validation. |
+
+**Example:** PROVIDER_NPI may target NPI. The explicit default is stored on canonical_columns, not as an is_default flag here.
+
+#### `canonical_transformation_rules`
+
+**Purpose:** The configured value-cleaning instructions associated with a canonical.
+
+| Question | Answer |
+|---|---|
+| Main fields | `canonical_id`, `rule_version`, `description`, `rules_json` |
+| Connected to | canonical_columns; one rules record per configured canonical. |
+| Who writes it? | Versioned output setup. |
+| Where do I see its effect? | Settings output descriptions and transformation helpers/tests. |
+
+**Example:** Trim NPI text and preserve leading zeros. Storing this rule does not mean the UI already transforms and exports every provider row.
+
+#### `catalogue_versions`
+
+**Purpose:** Fixed snapshots of the field/alias/target configuration at meaningful changes.
+
+| Question | Answer |
+|---|---|
+| Main fields | `catalogue_version_id`, `version_number`, `snapshot_json`, `snapshot_hash`, `change_summary` |
+| Connected to | Referenced by runs, decisions, memory, indexes and audit. Some snapshot relationships are inside JSON. |
+| Who writes it? | Catalogue saves/imports/activation changes create versions when content changes. |
+| Where do I see its effect? | Canonical Columns → Version history; historical labels and evidence checks. |
+
+**Example:** C17 records the definitions used by M1. Adding an alias creates C18; an unchanged save need not create C19.
+
+### Search, policy and setup tables
+
+#### `semantic_index_versions`
+
+**Purpose:** The identity and build status of a set of search vectors.
+
+| Question | Answer |
+|---|---|
+| Main fields | `semantic_index_version_id`, `catalogue_version_id`, `embedding_model_name`, `embedding_dimension`, `status` |
+| Connected to | catalogue_versions; parent for canonical_embeddings. |
+| Who writes it? | Settings → Rebuild Index or an explicit index maintenance operation. |
+| Where do I see its effect? | Settings semantic status; backend requires a compatible ready index for retrieval. |
+
+**Example:** I2 belongs to C18, the configured embedding model/revision and text-template versions. An old C17 index is stale for C18.
+
+#### `canonical_embeddings`
+
+**Purpose:** The numeric search representation of each canonical in one index.
+
+| Question | Answer |
+|---|---|
+| Main fields | `canonical_embedding_id`, `semantic_index_version_id`, `canonical_id`, `embedding_vector`, `embedding_dimension` |
+| Connected to | semantic_index_versions and canonical_columns; unique canonical within an index. |
+| Who writes it? | Index rebuild. |
+| Where do I see its effect? | Backend cosine search; the UI sees candidate ranks/scores, not a vector editor. |
+
+**Example:** A 1024-number float32 NPI vector occupies 4096 payload bytes. This table is not one stored vector per uploaded header.
+
+#### `mapping_policy_versions`
+
+**Purpose:** Versioned rule and confidence-calibration settings.
+
+| Question | Answer |
+|---|---|
+| Main fields | `policy_version_id`, `rule_set_version`, `policy_config_json`, `active` |
+| Connected to | Standalone configuration; policy references/results are captured in provenance, audit and snapshots rather than a direct FK on every decision. |
+| Who writes it? | Explicit policy setup/maintenance; current Settings shows it rather than offering a full editor. |
+| Where do I see its effect? | Rule checks during review/approval; Settings policy display. |
+
+**Example:** The policy records the 1% false-mapping validation target. An unavailable calibrated threshold stays unavailable; a raw .99 score does not create approval permission.
+
+#### `applied_scripts`
+
+**Purpose:** The ledger of SQL migration/seed scripts already applied.
+
+| Question | Answer |
+|---|---|
+| Main fields | `kind`, `version`, `checksum`, `applied_at` |
+| Connected to | Setup ledger, not a parent in the source-file hierarchy. |
+| Who writes it? | Explicit migration/seed commands only. |
+| Where do I see its effect? | Startup/setup diagnostics; no ordinary business editing screen. |
+
+**Example:** Migration 012 adds sheet workflow tables once. Refreshing the UI does not reapply it or reseed business data.
+
+### Why several tables can look like copies
+
+| Similar-looking records | Why both exist |
+|---|---|
+| `source_headers` and `header_confirmations` | Source facts per extraction versus a protected copy of the confirmed interpretation. |
+| `sheet_workflows` and `header_confirmations` | Current gate/pointer versus saved historical snapshots. |
+| `sheet_mapping_runs.rows_json` and `mapping_decisions` | Work in progress/proposals versus official reviewed outcomes in the current sheet workflow. |
+| `mapping_decisions` and `approved_snapshot_json` | Current per-header decision view versus a protected whole-sheet revision used by old exports. |
+| `mapping_decisions` and `approved_mapping_memory` | Reviewed answers versus the evidence prepared for fast future matching. |
+| `canonical_aliases` and `tier3_mapping_registry` | Dictionary wording for search versus separately reviewed exact-match knowledge. |
+| `tier3_mapping_staging` and `tier3_mapping_registry` | Awaiting review versus permitted future reuse. |
+| `audit_events` and run snapshots | Individual recorded actions versus the approved result of a particular sheet revision. |
+
+None of these tables is a full provider master table. One upload can contain thousands of business rows while SQL has one file row, several sheet rows and a modest number of header rows with limited samples. The full source remains in local file storage.
+
+### Actual keys versus JSON references
+
+A foreign key lets SQL reject a link to a missing parent. JSON references are checked by application code; SQL does not automatically enforce each ID inside `rows_json` as a foreign key.
 
 ```text
-[npi, address, address, blank] → hash A
-[address, npi, address, blank] → different hash
-[npi, address, blank]          → different hash
+SQL-enforced chain:
+source_sheets.source_file_id → source_files.source_file_id
+source_headers.source_sheet_id → source_sheets.source_sheet_id
+mapping_decisions.source_header_id → source_headers.source_header_id
+mapping_decisions.standardized_col_id → canonical_columns.canonical_id
+mapping_decisions.lob_target_id → lob_targets.lob_target_id
+
+Application/JSON connections:
+sheet_mapping_runs.rows_json[*].source_header_id → source header identity
+approved_snapshot_json → fixed headers, decisions, metrics and checks
+snapshot_json.reused_from → earlier confirmation/file identity
+provenance_json → model, memory, index and policy evidence
 ```
 
-The separate multiset counts nonblank normalized headers:
+Names such as `standardized_col_id` and `canonical_id` refer to the same type of business field ID in different tables. The different names do not mean there are two canonical dictionaries.
 
-```json
-{"npi":1,"address":2}
+## Reusing reviewed work
+
+### The two kinds of reuse
+
+| Reuse | Question | Main tables |
+|---|---|---|
+| Header reuse | “Do we already know which row contains labels for this identical file?” | `header_confirmations`, `sheet_workflows`, source tables. |
+| Mapping memory | “Has a person already reviewed what this column means in a usable context?” | `approved_mapping_memory`, `structure_fingerprints`, `tier3_mapping_registry`. |
+
+A saved header row is not a mapping approval. A saved draft is not reviewed memory.
+
+### The four tiers, in order
+
+```mermaid
+flowchart TD
+  T0["Tier 0<br/>same ordered header layout and position"] -->|No answer| T1["Tier 1<br/>same roster context and cleaned header"]
+  T1 -->|No answer| T2["Tier 2<br/>similar header layout and same cleaned header"]
+  T2 -->|No answer| T3["Tier 3<br/>reviewed header dictionary in a matching scope"]
+  T3 -->|No answer| AI["Semantic candidates and model/manual review"]
+  T0 -->|Agreement| Match["Draft proposal; still needs this sheet's approval"]
+  T1 -->|Agreement| Match
+  T2 -->|Agreement| Match
+  T3 -->|Agreement| Match
+  T0 -->|Conflict| Human["Stop for human investigation"]
+  T1 -->|Conflict| Human
+  T2 -->|Conflict| Human
+  T3 -->|Conflict| Human
 ```
 
-The uploaded file-byte hash is different. Two files with different provider values can have different byte hashes but identical header fingerprints.
+All selected trusted answers must agree on decision kind, canonical and output target. Three votes for one answer and one vote for another still mean conflict. AI does not pick a winner among conflicting approved answers.
 
-## 6.6 Tier 0 — exact structure and position
-
-Question: “Has this exact normalized ordered header structure already been reviewed?”
+### Tier 0: same layout and position
 
 ```text
-Old approved file: NPI | First Name | Zip
-New file:          NPI | First Name | Zip
-                            ↓
-Same fingerprint
-Match column_index + normalized_header
+Earlier reviewed:  A=NPI | B=First Name | C=Zip
+New sheet:        A=NPI | B=First Name | C=Zip
+                           ↓
+Same ordered signature; reuse the reviewed outcome for each position.
 ```
 
-Different file context can still match Tier 0 within the same output schema. That is why a Florida roster can reuse an approved Texas structure.
+`structure_fingerprints` stores the layout signature, including order, blank labels and duplicate counts. `approved_mapping_memory` links that layout to reviewed column outcomes.
 
-### Duplicate-header example
+Tier 0 can work across states/providers within the same output schema. The exact layout is strong evidence in the current design; it is not strict provider isolation.
 
-```text
-Old structure: Address [position 0] | Address [position 1]
-Old approved:  AddressLine1         | AddressLine2
-New identical structure
- → Tier 0 can distinguish positions 0 and 1
-```
+Duplicates can be safe here: in an identical reviewed layout, `Address` in A can mean AddressLine1 and `Address` in B can mean AddressLine2.
 
-It still needs unanimous usable outcomes from eligible exact histories. If two exact histories disagree about position 0, it returns a conflict. No majority vote is used.
-
-## 6.7 Tier 1 — same roster context and exact normalized header
+### Tier 1: same roster context, changed layout
 
 Filename convention:
 
 ```text
-MEDICAID_TX_R1001_Aetna_20261020T090000.xlsx
-  LOB   state roster provider      date/time
+LOB_STATE_ROSTERID_PROVIDER_YYYYMMDDTHHMMSS.ext
+MEDICAID_TX_R1001_ExampleCare_20261018T090000.csv
 ```
 
-The key is:
+Tier 1 uses `MEDICAID + TX + R1001 + ExampleCare`; it ignores the timestamp so later deliveries can match.
 
 ```text
-MEDICAID + TX + R1001 + Aetna
+Earlier: NPI | First Name | Zip
+Later:   Zip | NPI | First Name | Extra
+Same context, same cleaned label npi → Tier 1 can help after Tier 0 misses.
 ```
 
-The timestamp is excluded so later submissions can reuse the same roster context. In this filename, provider_name is the file/context component; it is not automatically an individual person's name read from a roster row.
+The filename needs exactly five underscore-separated parts, a valid two-letter state and a valid timestamp. Missing context and extra underscores are not guessed. Selecting the Medicaid output supplies LOB context, but does not invent a valid Tier 1 roster key.
 
-### Hit
+`provider_name` here is the source organization part of the filename. It is not automatically a person's name taken from the data rows.
+
+### Tier 2: similar layouts
+
+Tier 2 compares header counts, keeping duplicates in the count. The default minimum is `.85`.
 
 ```text
-Earlier: same context / [NPI, First Name, Zip]
-Now:     same context / [Zip, NPI, First Name, Extra]
- → Tier 0 misses because structure changed
- → Tier 1 can match the unchanged normalized header "npi"
+Earlier: npi ×1, address ×1, city ×1
+Now:     npi ×1, address ×2, city ×1
+
+Shared counts = min(1,1) + min(1,2) + min(1,1) = 3
+Combined counts = max(1,1) + max(1,2) + max(1,1) = 4
+Overlap = 3/4 = .75 → below .85 → this layout does not qualify.
 ```
 
-### Miss
+Another example: 28 shared counts out of 29 combined counts gives `.9655`, which qualifies.
 
-Change state, roster ID or provider component: Tier 1 does not consider it the same context.
+A similar layout does not invent an answer for an unknown column. The column still needs the same normalized label and usable reviewed evidence in the selected layouts. Conflicting outcomes stop reuse.
 
-### Skip
+### Tier 3: the reviewed dictionary
 
-`provider_roster.xlsx` does not contain the strict five components. Ambiguous extra underscores and invalid timestamps are not guessed. Selecting a MEDICAID schema can supply source LOB context but does not fabricate a valid roster/state/provider key.
-
-Tier 1 matches exact normalized spelling, not semantic synonyms. `dob` and `date of birth` are not automatically the same Tier 1 header.
-
-## 6.8 Tier 2 — similar structure using multiset Jaccard
-
-Tier 2 considers other approved structures with enough header overlap. The default configurable minimum is `.85`.
+`tier3_mapping_registry` is the runtime dictionary. A record might say:
 
 ```text
-intersection = sum of minimum count for each header
-union        = sum of maximum count for each header
-score        = intersection / union
+Cleaned header: npi type 1
+Output schema: Medicaid Provider Demographics V1
+Meaning: PROVIDER_NPI → NPI
+Scope: MEDICAID / TX / ExampleCare
+Active: yes
 ```
 
-### Small example showing duplicate counts
+Matching tries the most specific applicable scope: LOB/state/provider, then LOB/state, then LOB, then global within the same output schema. A conflict at the most specific matching level does not fall back to a broader convenient answer.
 
-```text
-Current:    npi ×1, address ×2, city ×1
-Historical: npi ×1, address ×1, city ×1
+**Catalogue aliases and Tier 3 are separate.** An alias enriches field definitions and semantic search. It is not automatically approved registry knowledge. A new AI discovery goes to `tier3_mapping_staging`; a person must separately approve it for registry use.
 
-intersection = 1 + 1 + 1 = 3
-union        = 1 + 2 + 1 = 4
-score        = .75 → below .85 → this structure does not qualify
-```
+### Blank labels, negatives and stale evidence
 
-### Official fixture pattern
-
-```text
-28 shared header counts / 29 combined counts = .965517
-          ↓ exceeds .85
-Consider reviewed answers for each identical normalized header
-```
-
-Structure similarity alone does not create a mapping for a new unknown header. The current header must have applicable active reviewed memory in selected qualifying structures, and all selected outcomes must agree.
-
-The returned overlap evidence uses the minimum overlap among the selected supporting entries, not a fabricated probability. Empty multiset overlap is zero, not a perfect match.
-
-## 6.9 Duplicate/blank protection outside Tier 0
-
-```text
-Current headers: Address | Address
-Tier 0 cannot resolve by exact reviewed structure
-                   ↓
-Tier 1/2/3 do not guess which Address means line 1 versus line 2
-                   ↓
-manual review / skipped result
-```
-
-The same conservative rule applies to blank normalized headers after a Tier 0 miss. This skip is not relabelled as a normal semantic miss.
-
-## 6.10 Tier 3 — reviewed registry, with scope precedence
-
-Tier 3 reads **only `tier3_mapping_registry`**, not pending/rejected staging or arbitrary catalogue aliases.
-
-Lookup is exact normalized header within the same output schema, then applicable context.
-
-Allowed scopes:
-
-```text
-LOB + state + provider  → most specific
-LOB + state
-LOB
-Global                  → least specific, within schema
-```
-
-### Example
-
-```text
-Header = provider id
-
-Global-within-schema entry:            canonical A
-MEDICAID + TX entry:                   canonical B
-MEDICAID + TX + provider Aetna entry:  canonical C
-
-Current context MEDICAID/TX/Aetna → choose most-specific level C
-```
-
-If two entries at that most-specific level disagree, the result is conflict. It does not fall back to a more convenient global answer.
-
-Two agreeing entries can supply multiple supporting observations. Registry support metadata is still evidence, not model confidence.
-
-### Why output-schema scope matters
-
-```text
-Current file schema = V1
-Registry schema = NULL
-       ↓
-Not eligible for this V1 lookup
-```
-
-“Global” means no LOB/state/provider restrictions inside its schema partition. NULL schema is not a wildcard matching every output schema.
-
-The current Settings manual staging form omits schema, so a V1 pair entered there can remain NULL-scoped and unusable for V1. Seeded/AI-staged V1 entries explicitly include scope. This is an implementation gap, not an intended matching trick.
-
-## 6.11 Positive and negative memory
-
-Positive reviewed evidence:
-
-```text
-decision_kind = mapping
-canonical_id  = medicaid.v1.provider_npi
-target_id     = medicaid.v1.NPI
-```
-
-Negative reviewed evidence:
-
-```text
-decision_kind = no_mapping
-canonical_id  = NULL
-target_id     = NULL
-```
-
-Negative example: `Internal_Load_Batch` was explicitly reviewed as not belonging to the output. Reusing that answer still creates a suggestion that the new operator confirms; it is not a silent final rejection of a new file.
-
-## 6.12 Memory lifecycle and projection
-
-A **projection** is a reusable view derived from authoritative records. `mapping_decisions` is the authority; approved memory is derived evidence, not a competing truth source.
-
-```text
-Save Draft revision 1
- → no approved memory
-
-Approve + Save revision 2
- → active memory M2 tied to decision/revision 2
-
-Edit/reopen + Save revision 3
- → M2 inactive; invalidated timestamp
- → no active reviewed memory for the draft
-
-Approve + Save revision 4
- → active memory M4; M2 retained historically
-```
-
-Only final approved/no_mapping decisions from nonarchived files qualify. Rejected/draft/model advice alone does not.
-
-Memory synchronization shares the mapping/audit transaction. Rebuild/backfill maintenance can reconstruct the projection from authoritative final decisions without inventing new approval history.
-
-Re-extracting preserves historical source headers and mappings. It does not itself mean every earlier reviewed mapping is erased; a historical structure may remain trusted evidence. Saving a new proposal still requires the current source extraction/header.
-
-## 6.13 End-to-end tier trace example
-
-```text
-Raw: Npi Type 1
-Normalized: npi type 1
-Schema: V1
-
-T0: no exact structure evidence → no_match
-T1: no same-context/header evidence → no_match
-T2: no qualifying reviewed answer → no_match
-T3: active reviewed V1 alias → matched PROVIDER_NPI / NPI
-
-UI: suggestion only
-Apply: local draft
-Human Approve + Save: governed decision + audit + new approved memory
-```
-
-Different existing evidence can make a narrower tier win instead. The displayed tier is determined by actual matching evidence, not by the raw header's appearance alone.
-
-## 6.14 All 33 V1 pairs
-
-These are the frozen starting pairs from the authoritative [CSV](D:/Mapper/specs/medicaid-provider-demographics-v1.csv). IDs normally use `medicaid.v1.` plus the configured name convention.
-
-| Internal canonical | Final output column | Type |
-|---|---|---|
-| PROVIDER_NPI | NPI | string |
-| PROVIDER_MEDICAID_ID | MedicaidProviderID | string |
-| PROVIDER_ENTITY_TYPE | ProviderType | string |
-| PROVIDER_FIRST_NAME | FirstName | string |
-| PROVIDER_MIDDLE_NAME | MiddleName | string |
-| PROVIDER_LAST_NAME | LastName | string |
-| PROVIDER_NAME_PREFIX | NamePrefix | string |
-| PROVIDER_NAME_SUFFIX | NameSuffix | string |
-| PROVIDER_CREDENTIALS | Credentials | string |
-| PROVIDER_ORGANIZATION_NAME | OrganizationName | string |
-| PROVIDER_LEGAL_NAME | LegalName | string |
-| PROVIDER_DBA_NAME | DBAName | string |
-| PROVIDER_TAX_ID | TaxID | string |
-| PROVIDER_SEX | Gender | string |
-| PROVIDER_DATE_OF_BIRTH | DateOfBirth | date |
-| PROVIDER_TAXONOMY_CODE | TaxonomyCode | string |
-| PROVIDER_SPECIALTY | Specialty | string |
-| ACCEPTING_NEW_PATIENTS_INDICATOR | AcceptingNewPatients | boolean |
-| PROVIDER_LOCATION_ID | LocationID | string |
-| PROVIDER_ADDRESS_TYPE | AddressType | string |
-| PROVIDER_ADDRESS_LINE_1 | AddressLine1 | string |
-| PROVIDER_ADDRESS_LINE_2 | AddressLine2 | string |
-| PROVIDER_CITY | City | string |
-| PROVIDER_STATE | State | string |
-| PROVIDER_ZIP_CODE | ZipCode | string |
-| PROVIDER_COUNTY_CODE | CountyCode | string |
-| PROVIDER_PHONE_NUMBER | Phone | string |
-| PROVIDER_FAX_NUMBER | Fax | string |
-| PROVIDER_EMAIL_ADDRESS | Email | string |
-| PROVIDER_MEDICAID_EFFECTIVE_DATE | MedicaidEffectiveDate | date |
-| PROVIDER_MEDICAID_END_DATE | MedicaidEndDate | date |
-| PROVIDER_MEDICAID_ENROLLMENT_STATUS | EnrollmentStatus | string |
-| PROVIDER_ENROLLMENT_APPLICATION_DATE | ApplicationDate | date |
-
-V1 has one allowed/default target per canonical. Alternative-target architecture exists generally, but it does not add V1 alternatives. The physical default is stored as `canonical_columns.default_lob_target_id`; there is no required `is_default` column on applicability.
-
-## 6.15 Transformation metadata versus an output engine
-
-The configured helper can apply value rules independently in tests/certification:
-
-| Input + configured rule | Helper result |
+| Situation | Behavior |
 |---|---|
-| `" 0000001000 "` + NPI | `"0000001000"`, valid. |
-| `"123"` + NPI | Invalid ten-digit pattern. |
-| `"00501"` + ZIP string rule | `"00501"`; leading zeros retained. |
-| `"207q00000x"` + taxonomy uppercase | `"207Q00000X"`. |
-| `"Y"` + configured boolean map | `true`. |
-| `"maybe"` + that boolean map | Invalid unsupported code. |
-| `"2025-01-02"` + date rule | ISO output date. |
-| `"01/02/2025"` + ISO-only date parsing | Invalid/ambiguous format; not guessed. |
+| Blank or repeated label without exact Tier 0 evidence | Do not guess through broader tiers/models; inspect it manually. |
+| Human-approved NO_VALID_MAPPING | Can become negative memory: “leave this column unmapped in this context.” |
+| Draft model suggestion | Not trusted mapping memory. It may be a pending discovery. |
+| Old decision no longer usable under current definitions/source | Excluded or invalidated by the relevant checks. |
+| Current header's own saved answer | Not counted as independent supporting memory for itself. |
 
-The helper dispatches by canonical rules, not by checking every raw alias. But the normal app does not yet loop over the source roster, apply final mappings/rules and generate a transformed dataset file.
+Memory does not retrain Qwen or change its weights. It saves reviewed facts in SQL and applies comparison rules.
 
-Consequently, mapping approval is not proof that every source NPI value was validated by that helper. Mapping policy checks structural/type/config evidence; a full row-validation output stage remains separate work.
+## Appendix: the SQL-enforced relationships
 
-## 6.16 Historical data and maintenance boundaries
+This list was checked against SQL Server schema metadata during this documentation update. It lists foreign keys, not every logical relationship inside JSON. All names belong to the `agent_mapper` schema.
 
-Inactive old categories, earlier indexes, audit and old test history can remain physically present without being current V1 choices. Archive flags hide known demo files from normal views. Unknown user files are deliberately not assumed disposable merely because a test once used a similar name.
+| Child field | Must point to parent field |
+|---|---|
+| `approved_mapping_memory.canonical_id` | `canonical_columns.canonical_id` |
+| `approved_mapping_memory.catalogue_version_id` | `catalogue_versions.catalogue_version_id` |
+| `approved_mapping_memory.lob_target_id` | `lob_targets.lob_target_id` |
+| `approved_mapping_memory.mapping_decision_id` | `mapping_decisions.mapping_decision_id` |
+| `approved_mapping_memory.source_header_id` | `source_headers.source_header_id` |
+| `approved_mapping_memory.structure_fingerprint_id` | `structure_fingerprints.structure_fingerprint_id` |
+| `audit_events.catalogue_version_id` | `catalogue_versions.catalogue_version_id` |
+| `canonical_aliases.canonical_id` | `canonical_columns.canonical_id` |
+| `canonical_columns.default_lob_target_id` | `lob_targets.lob_target_id` |
+| `canonical_embeddings.canonical_id` | `canonical_columns.canonical_id` |
+| `canonical_embeddings.semantic_index_version_id` | `semantic_index_versions.semantic_index_version_id` |
+| `canonical_lob_applicability.canonical_id` | `canonical_columns.canonical_id` |
+| `canonical_lob_applicability.lob_target_id` | `lob_targets.lob_target_id` |
+| `canonical_transformation_rules.canonical_id` | `canonical_columns.canonical_id` |
+| `header_confirmations.source_sheet_id` | `source_sheets.source_sheet_id` |
+| `lob_targets.output_schema_id` | `output_schemas.output_schema_id` |
+| `mapping_decisions.catalogue_version_id` | `catalogue_versions.catalogue_version_id` |
+| `mapping_decisions.lob_target_id` | `lob_targets.lob_target_id` |
+| `mapping_decisions.source_header_id` | `source_headers.source_header_id` |
+| `mapping_decisions.standardized_col_id` | `canonical_columns.canonical_id` |
+| `semantic_index_versions.catalogue_version_id` | `catalogue_versions.catalogue_version_id` |
+| `sheet_mapping_runs.catalogue_version_id` | `catalogue_versions.catalogue_version_id` |
+| `sheet_mapping_runs.source_sheet_id` | `source_sheets.source_sheet_id` |
+| `model_call_captures.run_id` | `sheet_mapping_runs.run_id` |
+| `sheet_workflows.source_sheet_id` | `source_sheets.source_sheet_id` |
+| `source_files.output_schema_id` | `output_schemas.output_schema_id` |
+| `source_headers.source_sheet_id` | `source_sheets.source_sheet_id` |
+| `source_sheets.source_file_id` | `source_files.source_file_id` |
+| `structure_fingerprints.source_sheet_id` | `source_sheets.source_sheet_id` |
+| `tier3_mapping_registry.approved_from_staging_id` | `tier3_mapping_staging.tier3_staging_id` |
+| `tier3_mapping_registry.canonical_id` | `canonical_columns.canonical_id` |
+| `tier3_mapping_registry.lob_target_id` | `lob_targets.lob_target_id` |
+| `tier3_mapping_registry.output_schema_id` | `output_schemas.output_schema_id` |
+| `tier3_mapping_staging.canonical_id` | `canonical_columns.canonical_id` |
+| `tier3_mapping_staging.lob_target_id` | `lob_targets.lob_target_id` |
+| `tier3_mapping_staging.output_schema_id` | `output_schemas.output_schema_id` |
+| `tier3_mapping_staging.semantic_index_version_id` | `semantic_index_versions.semantic_index_version_id` |
+| `tier3_mapping_staging.source_header_id` | `source_headers.source_header_id` |
+| `tier3_mapping_staging.source_mapping_decision_id` | `mapping_decisions.mapping_decision_id` |
 
-Migration scripts are forward-only/versioned and checksum-checked. Explicit reset/certification changes known demo state, not schema/migration history. No migration or cleanup is performed by simply opening a guide or starting the normal application.
+The complete [read-only SQL walkthrough](../AGENT-MAPPER-EXPLAINED.md#9-a-complete-example-and-sql) follows a file through these tables.
 
-Source: [table migrations](D:/Mapper/backend/migrations), [memory persistence](D:/Mapper/backend/app/db/memory.py), [pure resolver](D:/Mapper/backend/app/memory/resolver.py), [fingerprints](D:/Mapper/backend/app/memory/fingerprints.py), [Tier 3 governance](D:/Mapper/backend/app/db/tier3.py), [value helper](D:/Mapper/backend/app/output_schema/transformations.py).
-
-[Next: follow the full example, with corrections and failures](07-worked-example.md)
+[Next: complete worked example](07-worked-example.md)

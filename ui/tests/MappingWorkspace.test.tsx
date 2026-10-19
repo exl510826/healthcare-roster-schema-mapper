@@ -2,62 +2,36 @@ import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import MappingWorkspace from '../src/MappingWorkspace';
-import * as api from '../src/ingestionApi';
 import { listOutputSchemas } from '../src/outputSchemaApi';
-import type { StoredFile } from '../src/ingestionApi';
-vi.mock('../src/ingestionApi', () => ({ listFiles: vi.fn(), uploadRoster: vi.fn() }));
+import type { SheetCard } from '../src/sheetWorkflowApi';
+import * as workflow from '../src/sheetWorkflowApi';
+vi.mock('../src/sheetWorkflowApi', () => ({ listSheetCards: vi.fn() }));
 vi.mock('../src/outputSchemaApi', () => ({ listOutputSchemas: vi.fn() }));
-const pending: StoredFile = { source_file_id: 'file-1', original_filename: 'same.csv', file_type: 'csv', status: 'uploaded', output_schema_id: 'MEDICAID_PROVIDER_DEMOGRAPHICS_V1', source_lob: 'MEDICAID', extraction: { state: 'pending', sheet_id: null, sheet_name: null, revision: 0, header_row: null, header_count: 0, mapping_enabled: false, reason: 'Extract headers successfully before mapping.' } };
-const extracted: StoredFile = { ...pending, source_file_id: 'file-2', status: 'parsed', extraction: { state: 'extracted', sheet_id: 'sheet-2', sheet_name: 'Roster', revision: 3, header_row: 2, header_count: 4, mapping_enabled: true, reason: null } };
+const pending: SheetCard = { source_file_id: 'file-1', source_sheet_id: 'sheet-1', parent_filename: 'same.csv', display_filename: 'same.csv', sheet_name: 'Pending roster', sheet_type: null, sheet_type_required: false, source_lob: 'MEDICAID', output_schema_id: 'MEDICAID_PROVIDER_DEMOGRAPHICS_V1', header_status: 'pending', mapping_enabled: false, revision: 0, header_row: null, header_count: 0, rejection_reason: null, state_version: 0, mapping: null };
+const extracted: SheetCard = { ...pending, source_file_id: 'file-2', source_sheet_id: 'sheet-2', sheet_name: 'Saved roster', header_status: 'headers_saved', mapping_enabled: true, revision: 3, header_row: 2, header_count: 4 };
 beforeEach(() => {
   vi.resetAllMocks(); window.localStorage.clear(); window.history.replaceState(null, '', '#workspace');
   vi.mocked(listOutputSchemas).mockResolvedValue([{ output_schema_id: 'MEDICAID_PROVIDER_DEMOGRAPHICS_V1', source_lob: 'MEDICAID', schema_name: 'Provider Demographics', version: 1, active: true }]);
-  vi.mocked(api.listFiles).mockResolvedValue([pending, extracted]);
+  vi.mocked(workflow.listSheetCards).mockResolvedValue({ cards: [pending, extracted], has_more: false });
 });
-it('shows context above stable cards and distinct extraction states', async () => {
+it('shows processing milestones and links to separate phase pages', async () => {
   render(<MappingWorkspace />);
-  const one = await screen.findByRole('article', { name: 'Uploaded file file-1' });
-  const two = screen.getByRole('article', { name: 'Uploaded file file-2' });
-  expect(screen.getByLabelText('LOB Output').compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(within(one).getByRole('status')).toHaveTextContent('Pending');
-  expect(within(one).getByRole('button', { name: 'Manual Mapping' })).toBeDisabled();
-  expect(within(two).getByRole('status')).toHaveTextContent('Header Extracted');
-  expect(within(two).getByRole('link', { name: 'Manual Mapping' })).toHaveAttribute('href', '#workspace?view=mapping&file=file-2&sheet=sheet-2&revision=3');
-  expect(within(one).getByRole('link', { name: 'Header Detection' })).toHaveAttribute('href', '#workspace?view=headers&file=file-1');
-  expect(screen.getAllByText('same.csv')).toHaveLength(2);
+  const pendingCard = await screen.findByRole('article', { name: 'Processing sheet Pending roster' });
+  const savedCard = screen.getByRole('article', { name: 'Processing sheet Saved roster' });
+  expect(within(pendingCard).getByText('○ Mapping Locked')).toBeVisible();
+  expect(within(savedCard).getByText('◷ Ready for Mapping')).toBeVisible();
+  expect(within(savedCard).getByRole('link', { name: 'Start Mapping' })).toHaveAttribute('href', '#history?view=mapping&file=file-2&sheet=sheet-2&revision=3');
+  expect(screen.queryByLabelText('Roster file')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Header Excel' })).not.toBeInTheDocument();
 });
-it('filters by output without mutating uploads', async () => {
-  render(<MappingWorkspace />); await screen.findByText('Header Extracted', { exact: false });
-  await userEvent.selectOptions(screen.getByLabelText('LOB Output'), '');
-  await waitFor(() => expect(api.listFiles).toHaveBeenLastCalledWith('', expect.any(AbortSignal), 0));
-  expect(api.uploadRoster).not.toHaveBeenCalled();
-});
-it('rejects empty and unsupported attempts without creating an upload', async () => {
-  render(<MappingWorkspace />); await screen.findByRole('article', { name: 'Uploaded file file-1' });
-  await userEvent.setup({ applyAccept: false }).upload(screen.getByLabelText('Roster file'), new File(['bad'], 'bad.xls'));
-  expect(screen.getByRole('alert')).toHaveTextContent('File Rejected');
-  expect(screen.getByRole('alert')).toHaveTextContent('Unsupported file type');
-  await userEvent.upload(screen.getByLabelText('Roster file'), new File([], 'empty.csv'));
-  expect(screen.getByRole('alert')).toHaveTextContent('File is empty');
-  expect(api.uploadRoster).not.toHaveBeenCalled();
-});
-it('shows progress then reconciles server cards after upload', async () => {
-  vi.mocked(api.uploadRoster).mockImplementation(async (_file, progress) => { progress(70); return {} as never; });
-  render(<MappingWorkspace />); await screen.findByRole('article', { name: 'Uploaded file file-1' });
-  await userEvent.upload(screen.getByLabelText('Roster file'), new File(['NPI\n0123456789'], 'new.csv'));
-  await waitFor(() => expect(api.listFiles).toHaveBeenCalledTimes(2));
-  expect(api.uploadRoster).toHaveBeenCalledWith(expect.any(File), expect.any(Function), expect.any(AbortSignal), 'MEDICAID_PROVIDER_DEMOGRAPHICS_V1');
-});
-it('distinguishes a retryable connection failure from a rejected file', async () => {
-  vi.mocked(api.uploadRoster).mockRejectedValue(new Error('Upload failed. Check that the backend is running, then try again.'));
-  render(<MappingWorkspace />); await screen.findByRole('article', { name: 'Uploaded file file-1' });
-  await userEvent.upload(screen.getByLabelText('Roster file'), new File(['data'], 'new.csv'));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Upload Failed — Retry');
-  expect(screen.getByRole('button', { name: 'Review / Retry' })).toBeEnabled();
-});
-it('provides retry after file-list failure', async () => {
-  vi.mocked(api.listFiles).mockRejectedValueOnce(new Error('Connection lost'));
-  render(<MappingWorkspace />); expect(await screen.findByRole('alert')).toHaveTextContent('Connection lost');
-  await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  expect(await screen.findByRole('article', { name: 'Uploaded file file-1' })).toBeVisible();
+it('refreshes completed stage metrics without starting a mapping job', async () => {
+  render(<MappingWorkspace />); await screen.findByRole('article', { name: 'Processing sheet Saved roster' });
+  vi.mocked(workflow.listSheetCards).mockResolvedValue({ cards: [{ ...extracted, mapping: { run_id: 'r', mapping_revision: 1, status: 'approved', metrics: { total: 4, processed: 4, resolved: 4, unresolved: 0, failed: 0, final_sources: { jev: 4 }, attempts: { jev_attempted: 1, qwen_attempted: 0 } } } }], has_more: false });
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+  expect(await screen.findByText('✓ Mapping Approved')).toBeVisible();
+  expect(screen.getByText('✓ Approved Metrics / Exports')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'View Stage Metrics' }));
+  expect(screen.getByRole('region', { name: 'Stage metrics' })).toHaveTextContent('JEV: 4');
+  await userEvent.selectOptions(screen.getByLabelText('Processing stage'), 'headers');
+  await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument());
 });

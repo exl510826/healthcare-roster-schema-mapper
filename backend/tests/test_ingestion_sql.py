@@ -195,6 +195,10 @@ def test_schema_foreign_keys_and_no_mapping_tables():
             "mapping_policy_versions",
             "output_schemas",
             "canonical_transformation_rules",
+            "sheet_workflows",
+            "header_confirmations",
+            "sheet_mapping_runs",
+            "model_call_captures",
         }
         with pytest.raises(pyodbc.Error):
             connection.execute(

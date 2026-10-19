@@ -6,11 +6,13 @@ import math
 import httpx
 
 from app.normalization.headers import normalize_header
+from app.reasoning.sample_context import sample_context
 
 
 def build_jev_payload(header, context, candidates, settings):
     neighbors = header.get("neighbor_headers", {})
     state = {
+        **sample_context(header),
         "normalized_header": header.get("normalized_header", "")[:256],
         "inferred_data_type": header.get("inferred_data_type", ""),
         "left_neighbor": normalize_header(neighbors.get("left") or "")[:128],
@@ -19,9 +21,9 @@ def build_jev_payload(header, context, candidates, settings):
         "state": context.get("state"),
         "candidates": [
             {
-                key: item[key][:320]
+                key: item[key][:160]
                 if key == "business_definition"
-                else item[key][:240]
+                else item[key][:120]
                 if key == "description"
                 else item[key]
                 for key in (
@@ -88,6 +90,12 @@ def normalize_jev_output(body, candidates):
         "probability": probabilities[choice],
         "runner_up_probability": max(p for key, p in probabilities.items() if key != choice),
         "raw_choice": choice,
+        "probabilities": probabilities,
+        "confidence": answer.get("confidence")
+        if type(answer.get("confidence")) in (int, float)
+        and math.isfinite(answer["confidence"])
+        and 0 <= answer["confidence"] <= 1
+        else None,
         "model": model,
         "input_tokens": body.get("usage", {}).get("input_tokens")
         if type(body.get("usage", {}).get("input_tokens")) is int
@@ -112,6 +120,8 @@ def invoke_jev(payload, candidates, settings):
             return normalize_jev_output(response.json(), candidates)
     except httpx.TimeoutException:
         return {"status": "timeout"}
+    except httpx.HTTPStatusError as error:
+        return {"status": "unavailable", "http_status": error.response.status_code}
     except httpx.HTTPError:
         return {"status": "unavailable"}
     except (KeyError, TypeError, ValueError):

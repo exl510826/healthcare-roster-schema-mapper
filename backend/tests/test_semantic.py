@@ -334,3 +334,16 @@ def test_evaluation_mrr_includes_targets_below_top_five(monkeypatch):
     assert result["label_count"] == 1
     assert result["recall_at_5"] == 0
     assert result["mrr"] == pytest.approx(1 / 6)
+
+
+def test_cosine_scores_are_identical_when_sql_returns_vectors_in_another_order():
+    rng = np.random.default_rng(20261018)
+    entries = [
+        {"canonical_id": f"column-{i:02d}", "vector": normalize_vector(rng.normal(size=1024), 1024)}
+        for i in range(38)
+    ]
+    query = normalize_vector(rng.normal(size=1024), 1024)
+    expected = cosine_top_k(query, entries, len(entries))
+    for _ in range(20):
+        shuffled = [entries[i] for i in rng.permutation(len(entries))]
+        assert cosine_top_k(query, shuffled, len(entries)) == expected

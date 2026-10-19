@@ -1,538 +1,376 @@
-# 2. UI working — screen by screen
+# UI working: what to click and what gets saved
 
-[Guide index](README.md) · [Follow a complete roster example](07-worked-example.md)
+[Guide index](README.md) · [Main guide](../AGENT-MAPPER-EXPLAINED.md) · [Table relationships](06-terms-database-memory.md)
 
+Updated 18 October 2026. This describes the current five-page UI and whole-sheet approval. Examples are fictional.
 
-## Find a topic
+## The page order
 
-- [2.1 Understand the page layout](#21-understand-the-page-layout)
-- [2.2 Mapping Workspace: choose an output schema](#22-mapping-workspace-choose-an-output-schema)
-- [2.3 Upload a file](#23-upload-a-file)
-- [2.4 Reopen a file instead of uploading again](#24-reopen-a-file-instead-of-uploading-again)
-- [2.5 Pick the sheet and actual header row](#25-pick-the-sheet-and-actual-header-row)
-- [2.6 Extract, inspect and re-extract](#26-extract-inspect-and-re-extract)
-- [2.7 Read the mapping table](#27-read-the-mapping-table)
-- [2.8 Choose a canonical manually](#28-choose-a-canonical-manually)
-- [2.9 Change the target, or choose No Mapping](#29-change-the-target-or-choose-no-mapping)
-- [2.10 Resolve and apply memory](#210-resolve-and-apply-memory)
-- [2.11 Retrieve candidates and ask for AI advice](#211-retrieve-candidates-and-ask-for-ai-advice)
-- [2.12 Understand Draft, Needs Review and Blocked](#212-understand-draft-needs-review-and-blocked)
-- [2.13 Details and supported overrides](#213-details-and-supported-overrides)
-- [2.14 Approve, reject and save](#214-approve-reject-and-save)
-- [2.15 Filters, sorting, exports and navigation](#215-filters-sorting-exports-and-navigation)
-- [2.16 Canonical Columns: browse and understand definitions](#216-canonical-columns-browse-and-understand-definitions)
-- [2.17 Catalogue import, export and versions](#217-catalogue-import-export-and-versions)
-- [2.18 Mapping History](#218-mapping-history)
-- [2.19 Settings: output schema and Tier 3 knowledge](#219-settings-output-schema-and-tier-3-knowledge)
-- [2.20 Settings: models and policy](#220-settings-models-and-policy)
-- [2.21 Immediate write versus local draft: quick reference](#221-immediate-write-versus-local-draft-quick-reference)
-
-## 2.1 Understand the page layout
-
-```text
-LEFT SIDEBAR                    MAIN AREA
-Mapping Workspace              The selected screen
-Canonical Columns              Loading messages / errors / results
-Mapping History
-Settings
-
-Database connection status
+```mermaid
+flowchart LR
+  W["Mapping Workspace<br/>watch progress"] --> H["Header Detection History<br/>upload and confirm labels"]
+  H --> M["Mapping History<br/>review and approve meanings"]
+  M --> C["Canonical Columns<br/>field dictionary"]
+  C --> S["Settings<br/>models, rules and knowledge"]
 ```
 
-The brand link returns to Workspace. Browser Back/Forward follows the page's hash address, such as `#history`. A workspace URL can also contain the uploaded file ID so refresh can reopen it.
+This is the sidebar order, not a rule that you must visit all five every time.
 
-**Database connected** means the health request could execute `SELECT 1`. It does not prove the catalogue is complete or a model is running. **Retry** repeats the health check.
+## Mapping Workspace: the overview
 
-**Skip to content** moves keyboard focus past navigation to the main page.
-
-## 2.2 Mapping Workspace: choose an output schema
-
-The **Output schema** dropdown is beside the file upload.
+Use Workspace to see which stage each sheet has reached. It does not duplicate the upload/header-history page.
 
 ```text
-Choose Medicaid Provider Demographics V1
-              ↓
-The next upload is associated with that output definition
-              ↓
-Mapping choices/targets are scoped to that definition
+Headers Pending → Mapping Locked → Metrics Pending
+Headers Saved → Ready for Mapping → Metrics Pending
+Headers Saved → Mapping Ready for Review → Draft Metrics Ready
+Headers Saved → Mapping Approved → Approved Metrics / Exports
 ```
 
-The V1 schema has 33 fixed canonical-to-output pairs. `Legacy catalogue (no output schema)` means the upload has no selected schema; it does not mean “use V1 automatically.”
+| Control | What it does | Does it save mappings? |
+|---|---|---|
+| Search processing status | Filters loaded cards by filename/sheet text. | No. |
+| LOB Output filter | Loads records for that output context. | No. |
+| Processing stage | Filters pending, approved or attention cases. | No. |
+| Refresh status | Rereads stored progress. | No. |
+| Continue Header Review | Opens the relevant header editor. | Not by itself. |
+| Start Mapping | Opens the confirmed sheet's mapping editor; first entry can start its job. | Creates/processes a draft run, not approval. |
+| Continue/View Mapping | Opens its existing run. | Completed results are reused. |
+| View Stage Metrics | Expands the saved resolution summary. | No. |
 
-Changing this dropdown does not move an already opened file into another schema. It applies to the next upload. If the schema-list request fails, Workspace currently catches that failure without showing a dedicated schema error, so do not assume the legacy choice means V1 was loaded.
+Visible Workspace refreshes about every 10 seconds and when it regains focus. Its summary counts describe the loaded page. Paging is based on files; a workbook with several sheets can create several cards.
+
+**Example:** 16/16 processed and 0 unresolved means the job has proposed outcomes. A separate Mapping Approved stage tells you whether a person accepted them.
+
+**Tables behind this page:** source files/sheets/headers, workflow state, header confirmations and latest mapping runs. The backend builds cards from these facts; there is no dedicated “workspace table.”
+
+## Header Detection History: select an output and upload
+
+Choose **LOB Output** before uploading. For current Medicaid work, choose Medicaid Provider Demographics V1.
+
+```text
+Select V1
+  Browser remembers it for the next upload.
+  No new source file exists in SQL yet.
+
+Upload File
+  Original bytes stored locally under a generated name.
+  SQL gets one source_files row and one source_sheets row per worksheet.
+```
+
+The selected output also filters header cards. Choosing a different output does not silently change a previously uploaded file's schema.
+
+The app accepts `.xlsx` and UTF-8 `.csv`. Unsupported, empty, corrupt or oversized attempts show an error. A failed attempt is not presented as a successfully confirmed file. Review/Retry lets you choose the file again.
+
+| Card label | Meaning |
+|---|---|
+| Headers Pending | No usable current extraction is confirmed. |
+| Awaiting Save Header | Extraction exists, but the person has not confirmed it. |
+| Headers Saved | The current extraction has a usable confirmation. |
+| Sheet Rejected | This sheet was rejected with a reason; sibling sheets are unaffected. |
+
+Search sheets and Header status filter the cards. Refresh files reloads the list. Previous/More files pages stored uploads.
+
+This page contains header actions and **Headers Excel / Headers JSON**. Mapping metrics and mapping exports belong to Mapping History.
+
+## Open Header Detection and check the row
+
+1. Open **Header Detection** or **View / Edit Headers** on the sheet card.
+2. Check the **Worksheet** selector.
+3. Inspect the row preview. A highlighted suggestion is a structural guess, not an AI approval.
+4. Use the suggestion or choose a visible row yourself.
+5. If needed, use **Preview selected row**.
+6. Click **Extract Headers**.
+7. Inspect the extracted columns and their Details.
+8. Click **Save Header**.
+
+For a multi-sheet workbook, choose a **sheet type** when the app cannot infer one from the sheet name. Known names can already have a type.
+
+```text
+Excel/UI row 4 → backend header_row = 3
+```
+
+The extracted-header box has a maximum of five visible row slots. Scroll inside it to inspect later columns. Long labels wrap or scroll inside their own space; the page does not require every label to fit on one line.
 
 ### Example
 
 ```text
-Upload 1: schema V1 selected → file stored with V1
-Change dropdown to Legacy
-Upload 1 remains V1
-Upload 2: now stored without a schema
-```
-
-## 2.3 Upload a file
-
-Use **Choose file**, or drag/drop one file into the upload area.
-
-| State | What you see | What it means |
-|---|---|---|
-| Uploading | Percentage/progress indicator | File bytes are being sent. |
-| Validating and parsing | Busy message | Server is checking content and finding sheets. |
-| Success | File summary and sheet controls | File/sheet records are already saved. |
-| Failure | Error banner | Unsupported, empty, oversized, invalid content, storage or server problem. |
-
-Supported: `.xlsx` and UTF-8 `.csv`. An `.xls` or macro-enabled workbook is not supported. Renaming a bad file to `.xlsx` does not make its content valid.
-
-Example:
-
-```text
-Choose roster.xlsx
- → upload succeeds
- → summary shows filename, size, source context and schema
- → worksheet preview loads
-```
-
-**Dismiss** hides the error message; it does not retry the upload. Choose/drop the corrected file again to retry.
-
-## 2.4 Reopen a file instead of uploading again
-
-```text
-Open stored roster
- → choose a recent upload
- → Open roster
- → its saved file/sheet/extraction information loads
-```
-
-The chooser lists up to 50 recent nonarchived uploads. It is not a search over all historical files. History provides another route to an older saved mapping's current roster.
-
-Opening a file is a read operation. It does not create another upload record.
-
-## 2.5 Pick the sheet and actual header row
-
-Example workbook:
-
-```text
 Row 1: Monthly provider submission
-Row 2: Synthetic example data
-Row 3: [blank]
-Row 4: NPI 1 | Prov FName | Practice Zip
-Row 5: 0000001000 | Example | 00501
+Row 4: NPI | First Name | Zip
+Row 5: 0123456789 | Asha | 00501
+
+You choose row 4 → Extract Headers → Save Header.
 ```
 
-**Worksheet** chooses the sheet to inspect. **Header row** should be `4` in this example. The UI starts row numbers at 1; the API stores the equivalent row index as 3.
-
-| Control | Exact purpose |
+| Click | Main SQL effect |
 |---|---|
-| Header row number | Changes the local row choice. |
-| Preview selected row | Loads a bounded preview centered around that choice. |
-| Use suggested row | Copies the app's suggested row number into the choice. |
-| Click a preview row number | Selects that row as the candidate header. |
-| Detection scores | Expands the structural scoring results. |
+| Preview | Reads file/state; no saved extraction. |
+| Extract Headers | New source_headers + extraction revision + layout fingerprint. |
+| Save Header | Fixed header_confirmations snapshot + current sheet_workflows pointer + audit. |
+| Reject File | Rejection state/reason for the selected sheet + audit. |
+| Reopen / Edit | Clears rejection/confirmation gate with a reason; confirm the usable extraction again. |
 
-The detector compares density, text-like cells, uniqueness and differences from the following row. It does not ask AI what the headers mean.
+There is **no Manual Mapping button next to Save Header**. After saving, use Workspace or Mapping History to open mapping.
 
-If detection is ambiguous, the app requires a deliberate row choice. Even a confident suggestion is not saved as extracted headers until you click **Extract Headers**.
+### If the identical file returns
 
-## 2.6 Extract, inspect and re-extract
+The app can reuse current confirmed headers when file bytes, filename/type, sheet name/position and output schema match. Conflicting or rejected interpretations do not silently win.
 
-**Extract Headers** saves the chosen row's column structure.
+The card says confirmed headers were reused. A new upload still has its own source/header records. Mapping approval is not copied. A changed filename or changed bytes needs fresh header review.
 
-```text
-Column A
-  raw = "NPI 1"
-  normalized = "npi 1"
-  position = 0
-  limited samples / inferred type / immediate neighbors
-```
+### If the header row was wrong
 
-**Inspect source** shows those fields. Samples are source values, so they should be treated as sensitive even though official test fixtures are synthetic.
-
-**Manual mapping** opens the mapping editor for the current extracted headers.
-
-### If the header-row choice changes
-
-The old extracted results are hidden as stale until you re-extract. A local row-number change alone does not replace the stored extraction.
+Change the row and re-extract. Old results are hidden while the new selection is unsaved. If existing mapping work would be affected, confirm creation of a new extraction.
 
 ```text
-Previously extracted row 4
-Change selector to row 5
- → old results hidden
-Click Re-extract headers
- → parse succeeds → new extraction revision saved
+Old H1 headers and approved snapshots stay in history.
+New H2 has new header IDs.
+Save Header confirms H2 before mapping it.
 ```
 
-If mappings already exist, the app asks for confirmation. Old source headers and their mappings remain in History; they are not deleted. A failed extraction leaves the previous saved extraction intact.
+A failure does not deliberately erase the earlier saved extraction.
 
-Current limitation: mapping saves reject archived demo files, but the extraction write path does not enforce the same archive check. Do not interpret an archived file as having every edit control protected.
+## Mapping History: start, continue or inspect
 
-## 2.7 Read the mapping table
-
-```text
-Select | Raw Col | Standardized Col | Top-K Candidates | LOB Target | Tier | Reasoning | Status
-```
-
-| Field | What you see | What you can change |
-|---|---|---|
-| Raw Col | Exact header, e.g. `NPI 1`; position A | Nothing. |
-| Standardized Col | Internal meaning, e.g. `PROVIDER_NPI` | Search/select or choose No Mapping. |
-| Top-K Candidates | Ranked selectable possible meanings | Click a candidate or request/accept advice. |
-| LOB Target | Configured output field, e.g. `NPI` | Choose a permitted explicit override. |
-| Tier Used | Manual, Tier 0–3, JEV or local-model source | Not directly editable. |
-| Reasoning | Source evidence and policy explanation | Not free-form editing. |
-| Status | Current mapping state and review actions | Approve/Reject or change the choice. |
-
-The table is wide and horizontally scrollable. Reasoning/Status can be outside the initial visible portion.
-
-Duplicate raw names are separate rows because each physical source column has its own ID. A blank raw header appears as a label such as `[Blank column D]`; that label does not overwrite its empty stored value.
-
-## 2.8 Choose a canonical manually
-
-Each canonical control has a search field plus a native dropdown. Search matches the canonical's **name or ID**. Metadata below it explains domain/type/description.
-
-```text
-Before:
-  Raw = NPI 1; Canonical = empty; Target = empty
-
-You search "PROVIDER_NPI" and select it
-
-After:
-  Canonical = PROVIDER_NPI
-  Target = NPI, filled from backend configuration
-  Status = Draft
-  Save state = unsaved
-```
-
-The target may fill first from the loaded lookup and then refresh through the backend default endpoint. A missing default produces a warning instead of asking AI to choose one.
-
-Inactive saved definitions can appear as historical selections, but are not offered as new active choices.
-
-## 2.9 Change the target, or choose No Mapping
-
-### Target override
-
-The target control also searches by name/ID. It shows targets in the workspace's schema, not necessarily only the chosen canonical's allowed targets.
-
-```text
-Choose PROVIDER_NPI → default NPI
-Then choose DateOfBirth in target dropdown
- → local choice changes
- → server rejects the invalid relationship during validation/save
-```
-
-An option being visible does not make every canonical/target combination valid. V1 has one allowed/default output per canonical; it does not invent alternatives.
-
-### No Mapping
-
-Choose **NO_VALID_MAPPING** in the canonical dropdown or candidate area:
-
-```text
-Canonical = NULL
-Target = NULL; target control disabled
-Status = No Mapping
-```
-
-Here `NULL` means no ID is stored. There is no fake canonical named NO_VALID_MAPPING. Explicit Save confirms the human negative decision; a separate Approve click is unnecessary for a manually chosen No Mapping.
-
-## 2.10 Resolve and apply memory
-
-**Resolve memory** reads approved historical evidence and the active reviewed registry. It shows counts by tier, conflicts and unresolved rows.
-
-```text
-Resolve memory
- → A: Tier 3 matched PROVIDER_NPI
- → B: no match
- → C: conflict
-```
-
-At this point the mapping choices have not been copied into the editor or saved.
-
-Click **Apply Memory Suggestions**:
-
-```text
-A was Unmapped → draft PROVIDER_NPI / NPI filled
-B remains Unmapped
-C remains unresolved
-```
-
-Only matched suggestions apply, and only to rows currently Unmapped. Existing drafts/approved rows are not overwritten by this action.
-
-A negative memory suggestion is applied as an unconfirmed draft. You explicitly approve that negative proposal to turn it into No Mapping, then Save. Applying it alone does not treat the old decision as your new review.
-
-Support count and overlap are evidence. They are not model confidence.
-
-## 2.11 Retrieve candidates and ask for AI advice
-
-**Retrieve semantic candidates** reruns memory gates and locally searches only true Tier 3 misses.
-
-```text
-Memory matched/conflicted → candidate cell shows —
-True unresolved header   → candidate chips appear
-```
-
-Click a chip to populate the canonical/default target. The selected chip has a checkmark/selected state. This remains an unsaved human choice.
-
-**Get AI recommendation** appears for a row with retrieved candidates. It processes one header. While reasoning runs, the AI actions share a busy state.
-
-```text
-AI recommendation: ★ QWEN · PROVIDER_NPI
-                  short explanation
-                  raw confidence labelled uncalibrated
-```
-
-The star marks advice, not approval. **Accept JEV/Qwen recommendation** copies a valid proposal into the editable row. A Needs Review response has no mapping to accept; you may still choose manually.
-
-Clear advice can create/update pending Tier 3 staging immediately. It does not save a mapping decision or approve a registry entry.
-
-## 2.12 Understand Draft, Needs Review and Blocked
-
-There are two separate questions:
-
-| Question | Example answer |
+| Card/action | Meaning |
 |---|---|
-| What is the saved/editable mapping state? | Draft or Approved. |
-| What does current policy say about approving this proposal? | Needs Review or Blocked. |
+| Ready for Mapping / Start Mapping | Headers are confirmed but no run exists yet. Opening it starts the saved job. |
+| Continue Editing | Reopen the saved draft. |
+| View / Edit Mapping | Open the approved snapshot; use Edit Mapping there to create a new draft. |
+| Metrics | Expand the run's recorded resolution/call summary. |
+| Mapping Excel / JSON | Download this approved revision. |
 
-A row can therefore be **Draft + Needs Review**. This is not a contradiction.
+Filters include Search mapping history, Mapping status and LOB Output. Refresh history rereads saved records. Previous/More revisions pages the run list.
 
-The UI requests a policy dry-run after a complete proposal changes, with a short 300 ms delay to avoid evaluating every keystroke. It also evaluates loaded complete rows. A successful dry-run does not save mapping changes.
+The **Legacy mapping history and audit** section contains older decision-level filters and event timelines. It remains available for historical detail; it is not the current whole-sheet editor.
 
-| Policy result | Individual approval | Bulk selection |
-|---|---|---|
-| Eligible | Allowed, still human | Allowed if otherwise complete. |
-| Needs Review | Allowed after individual human review | Not allowed. |
-| Blocked | Disabled/refused until corrected | Not allowed. |
-| Missing/failed current evaluation | Wait/retry evaluation | Not allowed. |
+## Mapping editor: automatic job first, then your review
 
-Current unvalidated calibration means the normal policy does not grant confidence-based eligibility. That explains disabled row-selection checkboxes and **Approve selected**.
-
-## 2.13 Details and supported overrides
-
-Click **Details A** to inspect column A. **Close details** closes the panel.
-
-The panel includes raw/normalized text, position, samples, inferred type, neighbors, current choices, saved revision, catalogue version and policy results.
-
-Example soft rule:
+The page title remains **Manual Mapping**, even though a first visit now runs the memory/search/JEV/Qwen pipeline. “Manual” means you can review and correct the result.
 
 ```text
-NPI and Provider NPI both map to PROVIDER_NPI
-              ↓
-duplicate_canonical = REVIEW
+Start/resume saved run
+  → memory for every header
+  → Top-K for eligible misses
+  → JEV in batches up to 4
+  → Qwen for unresolved columns in batches up to 3
+  → saved draft
 ```
 
-If policy permits that rule to be overridden, choose it in **Override rule**, enter a nonblank **Override reason**, then click **Apply rule override**.
+While queued/running, the editor shows processed/total counts and keeps choices read-only. You can leave and reopen. A completed run is not automatically rerun on refresh.
 
-Example reason: `Both source columns intentionally carry the same identifier; retain both mappings for review.`
+### The eight table columns
 
-The override is staged locally, rules rerun, and Save records the reason in audit history. It does not establish calibrated confidence. Missing canonical, unallowed target, stale source and memory conflict are hard problems; their bypass is not offered.
-
-## 2.14 Approve, reject and save
-
-### Approve
-
-```text
-Click Approve A
- → browser status becomes Approved
- → message says review action is staged
- → click Save mappings to persist
-```
-
-The row must be complete and have current nonblocked policy evidence.
-
-### Reject
-
-Reject keeps the selected canonical/target so the rejected answer remains understandable. An incomplete or negative proposal is not a normal positive mapping to reject with this button.
-
-### Approve selected
-
-Only eligible rows can be selected for bulk approval. The backend validates them again; the browser cannot authorize bulk approval merely by setting a flag.
-
-### Save mappings
-
-Save sends changed rows, not every visible row. The server derives system-owned provenance and review timestamps.
-
-If you edit a previously approved/rejected mapping's critical choices, the saved changed mapping reopens as Draft. Save that changed draft and then review/approve the new answer. The old approval does not silently transfer to a different meaning.
-
-### Current partial-save behavior
-
-```text
-One click contains: draft A, approved B, No Mapping C
- → request 1 saves draft A
- → request 2 saves approved B
- → request 3 saves No Mapping C
-```
-
-Each request is transactional, but the complete click can span several transactions. If request 3 fails, A/B can already be saved. The UI keeps its prior baseline on failure, so a retry can produce revision conflicts. Reload saved mappings carefully before assuming that nothing saved.
-
-## 2.15 Filters, sorting, exports and navigation
-
-| Control | What it changes | Example |
-|---|---|---|
-| Search raw header | Browser row visibility | `npi` shows raw names containing npi. |
-| Mapped state | Unmapped versus decided states | A draft counts as decided, even before approval. |
-| Status filter | Mapping status or current policy outcome | Needs Review, Approved or No Mapping. |
-| Standardized column filter | Chosen canonical | Show PROVIDER_NPI rows. |
-| LOB target filter | Chosen output target | Show NPI target rows. |
-| Sort rows | Position/raw/canonical/target/status order | Source position is default. |
-| Ascending/Descending | Sort direction | Does not change saved data. |
-
-Filters/sorting retain local edits. Mapping export ignores these display filters and includes all saved decision rows in the current extraction.
-
-**Export CSV / Export JSON** downloads saved mappings only. Unsaved changes and source headers with no saved decision are excluded. CSV makes formula-like text safe for spreadsheets. Source samples are not exported.
-
-Navigating away, changing file/sheet/header choice or reloading prompts about dirty mapping edits where the browser supports it. **Reload saved mappings** after a conflict asks before discarding the browser draft. Retry controls repeat their own failed request; dismissing an error does not retry.
-
-## 2.16 Canonical Columns: browse and understand definitions
-
-Three tabs: **Canonical definitions**, **LOB targets**, **Version history**.
-
-Search catalogue matches ID/name/alias/description/domain. The mapping-row dropdown's narrower name/ID search is a different control.
-
-Filters include active state, domain, data type and target applicability. Active/inactive entries are both shown by default. Sorting is local. Changing a catalogue filter reloads its server-filtered definitions; it does not alter mappings.
-
-### Edit a canonical: every field
-
-| Field/control | Purpose | Example |
-|---|---|---|
-| Canonical ID | Stable identifier; read-only for an existing record | `medicaid.v1.provider_npi` |
-| Canonical Name | Internal field name | `PROVIDER_NPI` |
-| Domain | Grouping metadata | `Provider Identifier` |
-| Data Type | Expected field type | string for NPI/ZIP identifiers |
-| Description | Short practical explanation | Provider national identifier. |
-| Business Definition | More complete meaning | Clarifies NPI versus state Medicaid ID. |
-| Negative keywords | One per line; later deterministic conflict checks | Example configuration: `member` on a provider-specific field. |
-| Synthetic examples | One per line; representative catalogue examples | A fictional identifier, not real healthcare data. |
-| Add alias or abbreviation | Adds another spelling/type row | Alias `NPI 1`; abbreviation `NPI`. |
-| Alias active | Soft-disables an alias while retaining it | Uncheck an obsolete spelling. |
-| Remove empty alias | Removes an unfilled form row | Does not hard-delete a saved populated alias. |
-| Valid LOB Targets | Allowed output targets | V1 NPI canonical allows NPI. |
-| Default LOB Target | Which allowed target auto-fills | NPI. |
-| Canonical active | Whether new choices may use it | Deactivate obsolete definition. |
-
-**Save canonical** commits configuration/version/audit immediately. **Cancel editor** discards form edits. Unlike mapping edits, catalogue form changes do not have the same unsaved-navigation protection; changing tabs can close the editor.
-
-V1 canonical name/type/default/allowed target are frozen. Its metadata can be managed within validation, but structural changes require a new schema version; the UI does not offer a new-schema authoring wizard.
-
-### LOB-target editor
-
-Fields: immutable existing target ID, target name, LOB, optional entity/state and active flag.
-
-```text
-Target name = NPI
-LOB         = MEDICAID
-```
-
-Here LOB is context; target name is the output column. **Save LOB target** commits immediately. **Deactivate/Reactivate** changes an active flag, creates a new version for real changes and preserves historical references.
-
-A generic target can be deactivated while a canonical still references it. Lookup then warns and approval checks refuse unusable defaults. The catalogue does not enforce every default invariant at edit time.
-
-## 2.17 Catalogue import, export and versions
-
-### Import
-
-```text
-Select JSON/CSV format → choose catalogue file → Import catalogue
- → validate all records
- → merge by canonical ID
- → commit whole import or reject it
-```
-
-Limits: UTF-8, 5 MiB, 1–5000 canonical records. CSV list values use `|`; JSON lists use arrays. Duplicate IDs/invalid fields are reported. Omitted records stay unchanged.
-
-Example:
-
-```text
-Import contains existing canonical A and new canonical B
- → A updated; B inserted; unrelated C unchanged
-
-B has invalid data type
- → entire import rejected; A is not partly updated
-```
-
-### Export
-
-The tab's CSV/JSON export includes editable active and inactive configuration, not only displayed filters. This is not a full V1 backup: output-schema/order/type metadata and transformation rules are outside that catalogue bundle.
-
-### Version history
-
-Real configuration changes create a snapshot/hash and version. No-op saves keep the version. Click **Version N** to inspect its JSON snapshot. There is no restore/rollback action.
-
-Catalogue changes make the prior semantic index stale. Rebuild it before expecting current semantic candidates.
-
-## 2.18 Mapping History
-
-History lists saved decisions, newest decision activity first. It is not a list of unsaved browser work.
-
-Filters: raw header, filename, sheet, status, canonical ID, target ID, catalogue version, updated-from/through dates and **Include archived demo history**. **Clear history filters** restores defaults.
-
-These filters/pagination run on the server. Page sizes are 10/25/50/100/200. **Previous/Next history page** changes the decision page.
-
-Click **View timeline**:
-
-```text
-Current decision: PROVIDER_NPI → NPI / Approved / revision 2
-
-Oldest-first timeline:
-  Mapping created: Draft / revision 1
-  Mapping approved: Draft → Approved / revision 2
-```
-
-**Earlier/Later events** pages timeline events. **Close history details** closes the panel. **Open current roster in workspace** opens the file's current extraction, not a restoration of the selected old event.
-
-Superseded source-header decisions remain readable. A baseline event means “state when auditing began,” not an invented original creation history.
-
-**Export history CSV/JSON** exports audit events for decisions matching the history filters. It differs from current-sheet mapping export. Loading/error/retry states are separate for the list, details and timeline.
-
-## 2.19 Settings: output schema and Tier 3 knowledge
-
-The output-schema section shows V1 source LOB, version and all 33 canonical/target/type/domain/transformation descriptions. It is reference information, not a transformed-file preview.
-
-Tier 3 has **Staging entries** and **Production registry** views.
-
-| Control | Behavior |
+| Column | What to read/do |
 |---|---|
-| Review-status filter | Pending/approved/rejected; staging only. |
-| Header/LOB/state/provider/canonical/date filters | Narrow the server-side list; reset page. |
-| Previous/Next memory page | Pages 20 records at a time. |
-| Approve entry | Immediately validates and promotes pending knowledge, with audit. |
-| Reject entry | Immediately records rejection; no registry promotion. |
-| Activate/Deactivate entry | Immediately changes whether a registry row can resolve future mappings. |
-| Retry memory list | Repeats the list request. |
+| Select | Tracks selected rows in the current view; final approval still applies to the entire sheet. |
+| Raw Col | Original label/position; Details opens source/evidence. |
+| Standardized Col | Choose an active canonical or NO_VALID_MAPPING from the dropdown. |
+| Top-K Candidates | Compare ranked meanings; stars show saved JEV/Qwen advice. Clicking a candidate is a manual change. |
+| LOB Target | Default output field; dropdown includes configured allowed choices. |
+| Tier Used | Tier 0–3, JEV, Qwen/local reasoner or Manual. |
+| Reasoning | Concise evidence and any error/review message. |
+| Status | Draft, Needs Review, NO_VALID_MAPPING draft, or Approved. |
 
-**Stage a manual registry candidate** expands a form with header, decision kind, canonical/target, optional LOB/state/provider scope and required explanation. No Mapping clears canonical/target. Scope must progress from global to LOB to state to provider.
+Each canonical/target dropdown has keyword search over its name, ID and available definition text. **Search columns** above the table filters rows. **Review filter** narrows by source/review need. **Sort rows** uses source position or raw label. Wide tables scroll inside their box.
 
-**Create staging entry** saves pending knowledge immediately; it is not active runtime knowledge until separate approval.
+### Change a mapping
 
-The normal list hides archived staging. The backend review-by-ID path does not separately reject an archived pending staging record, so list visibility should not be confused with complete archive write protection.
+```text
+Raw label = Rendering NPI
+Select PROVIDER_NPI → output NPI fills → Unsaved changes
+Save Draft → saved in sheet_mapping_runs.rows_json
+```
 
-Current limitation: this manual form omits `output_schema_id` and does not auto-derive its target. A manually staged NULL-schema entry is filtered out of V1 resolution. AI-staged and seeded V1 entries use a schema. The form's existence is not proof that manual V1 knowledge reuse is complete.
+Targets must be allowed for the selected canonical. V1 has one allowed/default target per canonical; general support for alternatives does not invent extra V1 output options.
 
-## 2.20 Settings: models and policy
+Choose **NO_VALID_MAPPING** when the column does not belong in the supported output:
 
-| Section | Read-only values | Available actions |
-|---|---|---|
-| Semantic retrieval | Model/revision/dimension/current and indexed catalogue/Top-K/status | Rebuild Index; Refresh semantic status. |
-| AI recommendations | Local-only mode, JEV configuration, escalation threshold/margin, Qwen tag/prompt | No provider/model-edit controls. |
-| Governance policy | Active policy/rule/calibration versions, threshold, false-mapping target/status | Retry policy on read failure; no policy editor. |
-| LOB targets | Active target list and context | Management is on Canonical Columns. |
+```text
+canonical = null
+output target = null; selector disabled
+status = NO_VALID_MAPPING · Draft
+```
 
-**Refresh semantic status** performs a local embedding health call. It is not just a cached label. **Rebuild Index** writes a new/reused current index and vectors; failure does not delete mapping decisions.
+It becomes a reviewed negative decision only when the whole sheet is approved. The original source column is not removed from the workbook.
 
-Model settings come from backend configuration. Secret keys are not shown. A configured JEV key is not a paid availability test.
+### Understand the stars
 
-## 2.21 Immediate write versus local draft: quick reference
+```text
+Top-K rank 1: a nearby meaning
+Top-K rank 2: PROVIDER_NPI   ★ JEV
+Selected canonical: PROVIDER_NPI
+```
 
-| Action | Saves immediately? |
+Search rank, model recommendation and human choice are different. A star is advice. If you choose a different answer, its final source is Manual and earlier advice remains in evidence where available.
+
+### Details, warnings and conflict reasons
+
+Details shows the source header and saved evidence as structured text. Policy details show which checks passed, need review or block approval.
+
+- Correct hard blockers such as a stale source or invalid relationship.
+- If a warning supports an override, enter the allowed rule and a clear reason.
+- For approved-memory conflicts, investigate, choose manually and provide a conflict-resolution reason.
+- Save Draft after applying local corrections/reasons.
+
+A high model score does not bypass a rule. Not every warning has an override action.
+
+### Understand JEV fallback and retry
+
+Open **Why Qwen was used** in the Reasoning cell to see the saved JEV choice, probability, runner-up, routing thresholds or a request status such as HTTP 402. JEV has no written explanation field; the UI shows response facts. Older runs may not contain every score.
+
+**Retry AI A** retries one unresolved/no-mapping column. **Retry unresolved AI** retries all such columns, including rows hidden by a display filter. Save Draft first and confirm the possible provider calls. A new mapping revision copies your other saved choices unchanged. Memory conflicts and safety checks still apply. The older revision remains in history.
+
+Example: A is correct, B is uncertain, C was manually corrected. Retry B creates M2 with A/C kept and only B pending. An already-approved M1 must first use Edit Mapping.
+
+### Save and approve
+
+```mermaid
+flowchart TD
+  Review["Inspect every header"] --> Edit["Correct choices and supported warning reasons"]
+  Edit --> Save["Save Draft"]
+  Save --> Check["No unresolved rows or blockers;<br/>current validation loaded"]
+  Check --> Person["Enter Reviewer and confirm whole-sheet review"]
+  Person --> Approve["Approve File Mapping"]
+  Approve --> Snapshot["Fixed approved snapshot and exports"]
+```
+
+**Save Draft**, **Approve File Mapping**, **Re-run Mapping** and **Retry unresolved AI** share one wrapping action bar below the table. **Save Draft** persists work without approval. **Approve File Mapping** rechecks and approves every confirmed header in one transaction. It includes rows hidden by the current filter. The 1% model-validation target does not prevent a person from explicitly reviewing the full sheet; it prevents unsupported confidence-based automatic trust.
+
+
+### Why is Approve File Mapping disabled?
+
+The **Why approval is disabled** box sits beside the action buttons on a wide screen and below them on a phone. It names the actual problem, the affected source columns and the next step. Affected rows have an amber background, a left border and an **Approval needs attention** label; colour is not the only cue.
+
+```text
+A: National Identifier → PROVIDER_MEDICAID_ID
+I: Federal Identifier  → PROVIDER_MEDICAID_ID
+
+Why approval is disabled:
+  Review A: National Identifier
+    PROVIDER_MEDICAID_ID is also selected for I: Federal Identifier.
+  Review I: Federal Identifier
+    PROVIDER_MEDICAID_ID is also selected for A: National Identifier.
+```
+
+**What to do:** correct a wrong dropdown choice. If sharing is intentional, click the column's **Review …** link, choose the supported rule in Details, explain why, apply the override and **Save Draft**. Saving reruns validation; it does not approve the sheet or call AI. Hard blockers have to be corrected and cannot be bypassed with a reason.
+
+The summary includes affected columns even when your search/filter hides their rows. Its Review links clear those display filters and open/focus the correct column's Details. **Needs review / blocked** also includes duplicate warnings that need a reason.
+
+| Message | Your next step |
 |---|---|
-| Change mapping, target, approval/rejection, soft-rule override | No; Mapping Save required. |
-| Apply memory, click candidate, Accept AI recommendation | No mapping save. |
-| Resolve memory / retrieve candidates / policy dry-run | No persistent mapping write. |
-| Get clear AI advice | Can write pending staging/audit immediately. |
-| Upload / extract | Yes. |
-| Catalogue Save/import/activation | Yes. |
-| Tier 3 creation/review/activation | Yes. |
-| Rebuild Index | Yes, index data only. |
-| History, filters, details and exports | Read/download operations. |
+| Save Draft to check your latest changes | Save first. Old saved policy messages are hidden until the edited draft is checked. |
+| Column has no reviewed decision or a processing error | Choose the correct canonical or NO_VALID_MAPPING, then save. |
+| Mapping queued/running | Wait for processing to finish. |
+| Headers are no longer current/confirmed | Save the current headers and open their mapping. |
+| Enter a reviewer name | Fill in Reviewer. |
+| Checking the saved mapping | Wait for validation of this saved version. Old validation cannot enable a newer draft. |
+| Validation failed or did not cover every column | Read the error and click **Retry validation**. It only reloads checks. |
+| Ready for your approval | The saved draft has no approval blockers. You still decide whether to approve it. |
 
-Main source components: [Workspace](D:/Mapper/ui/src/MappingWorkspace.tsx), [Mapping table](D:/Mapper/ui/src/ManualMapping.tsx), [Catalogue](D:/Mapper/ui/src/CatalogueManagement.tsx), [History](D:/Mapper/ui/src/MappingHistory.tsx), [Registry](D:/Mapper/ui/src/MemoryRegistry.tsx).
+An informational warning, such as “source integer; canonical string,” does not automatically block human approval. The box lists the rules that actually prevent approval; Details still shows the other warnings for your review. “31 resolved” means 31 choices exist, not that every choice has passed the approval checks.
 
-[Next: backend requests, functions and transactions](03-backend-working.md)
+
+### Edit versus Re-run
+
+| Action | Creates | Calls models? |
+|---|---|---|
+| Refresh completed run | Reopens the same M1. | No repeat of completed inference. |
+| Save Draft | Updates the same draft M1. | No classification rerun. |
+| Edit Mapping on approved M1 | New draft M2 based on M1. | Not merely for copying it. |
+| Re-run Mapping | New mapping revision. | Can call configured providers again after memory checks. |
+
+Earlier approved exports remain fixed. After re-extraction, an older mapping can stay viewable, but a stale link cannot approve new work for the changed header revision.
+
+## Canonical Columns: manage the dictionary
+
+Tabs: **Canonical definitions**, **LOB targets**, **Version history**.
+
+The mapping dropdown searches and the catalogue page search serve separate purposes; both remain available.
+
+| Field | Plain meaning | Example |
+|---|---|---|
+| Canonical ID | Stable key; existing IDs are not renamed. | medicaid.v1.provider_npi |
+| Canonical Name | Internal field name. | PROVIDER_NPI |
+| Domain | Category used to explain/group fields. | Provider Identifier |
+| Data Type | Expected business type. | string for an identifier |
+| Description / Business Definition | Short meaning and fuller explanation. | NPI rather than state enrollment ID |
+| Alias / abbreviation | Other source wording. | Rendering NPI / NPI |
+| Negative keywords | Words that suggest a conflicting meaning. | A provider field may conflict with member wording. |
+| Example values | Synthetic definition examples. | Fictional identifiers only |
+| Allowed targets / Default target | Permitted output relationship and its default. | NPI |
+| Active | Whether available for current choices. | Retired definitions can stay in history. |
+
+Save canonical, target management, activation and imports commit configuration immediately. They are separate from Save Draft on a mapping.
+
+V1 names/types/default/allowed pairs are fixed. Metadata edits must stay within validation. A structural output change needs a new output version; there is no normal new-schema authoring wizard.
+
+### Import, export and version history
+
+Catalogue import accepts UTF-8 JSON/CSV, up to 5 MiB and 1–5000 canonical records. CSV list fields use `|`; JSON uses arrays. It merges by canonical ID; omitted records are not silently deleted. The entire validated import succeeds or fails together.
+
+Catalogue export is editable field/target configuration, not a full database backup or transformed roster. Version history shows saved snapshots/hashes. A meaningful change creates a version; a no-op save need not create another one. There is no normal restore-old-version button.
+
+Catalogue changes can make the current semantic index stale. Settings → Rebuild Index prepares current search vectors. Adding an alias does not by itself approve Tier 3 knowledge.
+
+## Settings: reference, models, rules and Tier 3 review
+
+| Section | What it shows | Actions/effects |
+|---|---|---|
+| Runtime overview | Local app/database arrangement. | Reference. |
+| Output schema | V1 fields, outputs, types and value-rule descriptions. | Reference; not transformed provider rows. |
+| Tier 3 staging | Pending/approved/rejected discoveries. | Review filters; approve/reject entries. |
+| Production registry | Reviewed reusable knowledge and scope. | Activate/deactivate; inspect entries. |
+| Semantic retrieval | Model/revision/dimension/index state/Top-K. | Refresh semantic status and Rebuild Index. |
+| AI recommendations | Local-only mode, JEV key/enabled state, Qwen/routing configuration. | Backend-controlled configuration, not an in-browser secret editor. |
+| Governance policy | Rule/calibration versions and 1% target. | Reference/retry on read failure. |
+| LOB targets | Current target reference. | Management is on Canonical Columns. |
+
+Tier 3 filters narrow entries by header/context/status/date/meaning. Approving a staging entry immediately promotes valid knowledge and writes audit; it does not approve the original source sheet.
+
+The **Stage a manual registry candidate** form creates a pending entry, not an active answer. Current limitation: it omits output-schema selection, so a NULL-schema record does not become V1 knowledge. Do not treat the form's presence as proof that every V1 scope can be entered there.
+
+Refreshing semantic status can call the local embedding model. Rebuild Index writes index/vector data. Neither operation requires paid JEV. A configured JEV key is not proof that a live remote request currently succeeds.
+
+## Which actions save immediately?
+
+| Action | Effect |
+|---|---|
+| Change dropdown/candidate/override reason | Browser edit; Save Draft needed. |
+| Save Draft | Saves the run draft, not reviewed decisions. |
+| Approve File Mapping | Saves reviewed decisions, snapshot, audit and eligible memory together. |
+| Upload / Extract / Save Header / Reject / Reopen | Saves that source/header workflow step immediately. |
+| Catalogue Save/import/activation | Saves configuration/version/audit immediately. |
+| Clear model discovery during a run | Can write pending staging before sheet approval. |
+| Tier 3 create/review/activation | Saves knowledge workflow immediately. |
+| Rebuild Index | Saves search data. |
+| Open history/filters/metrics | Read display state. |
+| Current header/mapping download | Reads snapshot and adds export audit. |
+
+[Next: backend working](03-backend-working.md) · [Follow a complete example](07-worked-example.md)
+
+## See the actual JEV/Qwen prompts and answers
+
+Once all columns finish, open **JEV prompts & responses** or **QWEN prompts & responses**, beside **Retry unresolved AI** in the mapping action bar. These inspection buttons are also available for an approved mapping.
+
+```text
+Mapping finishes → JEV / QWEN button → popup
+  ├─ header/mapping revision, e.g. H1 / M2
+  ├─ choose All columns or one column
+  ├─ each actual batch: columns, attempt, time, status, request and visible response
+  ├─ all-column explanation: called, skipped by memory, or no recorded capture
+  └─ Download .txt / Download .md → the saved calls, no additional AI bill
+```
+
+**Example:** A–D went to JEV. A/B were strong matches; C/D went to Qwen. The JEV popup shows the four-question request and choice probabilities. The Qwen popup shows the C/D system/user messages, candidate schema, generation settings and final structured answer. JEV does not provide a written explanation; the screen does not invent one.
+
+| What happened? | What the popup shows |
+|---|---|
+| A batch returned | The request and supported visible answer fields. “Returned” means a response arrived; the mapping result still shows whether it passed validation. |
+| Qwen timed out | The request, timeout status and a marker that no complete answer arrived. |
+| Invalid structured Qwen answer | Supported final answer fields; invalid JSON/unstructured output is omitted to keep private thinking out. |
+| Memory already knew the answer | No new model call. The column list says why. |
+| Selective retry copied earlier advice | Saved original calls can be shown with **Kept from earlier M…**. They are not billed again by inspection. |
+| Old mapping predates captures | No recorded capture. The backend never recreates a supposedly historical prompt. |
+
+The backend saves requests before invocation in `model_call_captures`. Keys, auth headers and private thinking are excluded. These are request payloads and final visible fields, not raw network traces. Masking is limited, so store exported files with the same care as other roster evidence. Captures do not approve a mapping or train a model.

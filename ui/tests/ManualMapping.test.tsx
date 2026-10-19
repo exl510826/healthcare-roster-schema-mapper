@@ -80,11 +80,11 @@ it('renders required columns, read-only raw values, positional ordering and sepa
   expect(within(row('A')).queryByRole('textbox', { name: /Raw/ })).not.toBeInTheDocument();
 });
 
-it('searches canonical names and IDs and displays stored metadata', async () => {
+it('offers canonical dropdown choices with keyword search and displays metadata', async () => {
   await mount();
-  await userEvent.type(within(row('A')).getByLabelText('Search Canonical A'), 'LAST');
+  expect(within(row('A')).getByLabelText('Search Canonical A')).toBeEnabled();
   expect(within(row('A')).getByRole('option', { name: 'LAST_NAME' })).toBeInTheDocument();
-  expect(within(row('A')).queryByRole('option', { name: 'FIRST_NAME' })).not.toBeInTheDocument();
+  expect(within(row('A')).getByRole('option', { name: 'FIRST_NAME' })).toBeInTheDocument();
   await map('A', 'last');
   expect(within(row('A')).getByText(/Synthetic family-name concept/)).toBeVisible();
   expect(api.saveMappings).not.toHaveBeenCalled();
@@ -215,7 +215,7 @@ it('warns before navigation and reload; cancel preserves edits', async () => {
   window.dispatchEvent(unload);
   expect(unload.defaultPrevented).toBe(true);
   await userEvent.click(screen.getByRole('link', { name: 'Leave workspace' }));
-  expect(confirm).toHaveBeenCalledWith('Discard unsaved mapping edits and leave this workspace?');
+  expect(confirm).toHaveBeenCalledWith('Discard unsaved edits and leave this workspace?');
   expect(row('A')).toBeVisible();
   confirm.mockReturnValue(true);
   await userEvent.click(screen.getByRole('link', { name: 'Leave workspace' }));

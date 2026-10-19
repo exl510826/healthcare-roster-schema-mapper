@@ -41,7 +41,7 @@ h1 { font-size: clamp(29px, 3vw, 43px); line-height: 1.16; letter-spacing: -1.5p
 .workflow { margin: 31px -30px 0; padding: 20px 18px; background: #f7f8f0; border-top: 1px solid #e2e7d9; display: flex; justify-content: center; gap: 44px; }
 .workflow div { display: flex; align-items: center; gap: 9px; color: #6c7969; font-size: 10px; }
 .workflow span { border: 1px solid #dbe2d2; border-radius: 50%; width: 23px; height: 23px; display: grid; place-items: center; font-size: 8px; }
-.note-card { border: 1px solid #dce2d6; border-radius: 10px; padding: 23px; height: 100%; background: #fafbf6; }
+.note-card { border: 1px solid #dce2d6; border-radius: 10px; padding: 23px; height: auto; background: #fafbf6; }
 .note-card .eyebrow { font-size: 8px; }
 .note-card h3 { font-size: 15px; margin: 12px 0 9px; }
 .note-card p { color: #6f7d6e; font-size: 12px; line-height: 1.8; margin-bottom: 0; }
@@ -211,3 +211,74 @@ h1 { font-size: clamp(29px, 3vw, 43px); line-height: 1.16; letter-spacing: -1.5p
 .extraction-rejected { background:#fbe1df; color:#82251e; }
 .roster-failure { border-color:#d8958f; margin-top:1rem; }
 fieldset { min-width:0; }
+
+/* CR-002: finite header viewport, explicit suggestion and truthful stage metrics. */
+.extracted-header-viewport { --header-slot-height: 8rem; max-height: calc(5 * var(--header-slot-height)); overflow-y: auto; overscroll-behavior: contain; border-block: 1px solid #d2dbe5; }
+.extracted-header-slot { height: var(--header-slot-height); display: grid; grid-template-columns: 3rem minmax(0, 1fr) 7rem; gap: 1rem; align-items: center; padding: .75rem 1rem; border-bottom: 1px solid #d2dbe5; }
+.full-header-text { max-height: 6rem; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.suggested-preview-row > * { background: #173e67 !important; color: #fff !important; font-weight: 750; }
+.suggested-preview-row .row-choice { color: #fff; border: 2px solid #fff; }
+.suggested-preview-row.selected-preview-row > * { box-shadow: inset 0 -4px #ffc857; }
+.preview-table small { display: block; font-weight: 750; }
+.resolution-bars { display: grid; gap: .4rem; margin-block: 1rem; }
+.resolution-bars > div { display: grid; grid-template-columns: 12rem minmax(5rem, 1fr); gap: 1rem; }
+.resolution-bars meter { width: 100%; }
+.provenance-json { max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Phase panels size to content; tables scroll inside their own panel. */
+main, .note-card, .roster-card, .mapping-filters > *, .file-summary > *, .panel-heading > *, .runtime-grid > * { min-width: 0; }
+.roster-card, .note-card { max-width: 100%; box-sizing: border-box; }
+.roster-cards { grid-template-columns: minmax(0, 1fr); align-items: start; }
+.note-card { height: auto; }
+.table-responsive { max-width: 100%; overflow-x: auto; }
+.workspace-actions > *, .mapping-toolbar .btn, .panel-heading .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.workspace-actions .btn { flex: 0 1 auto; }
+.runtime-grid dd, .file-summary, .note-card code, .roster-card code { overflow-wrap: anywhere; }
+.form-select, .form-control { min-width: 0; max-width: 100%; }
+.panel-heading, .file-summary, .mapping-heading { flex-wrap: wrap; }
+.sidebar { overflow-y: auto; }
+.resolution-bars > div { grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); }
+.resolution-bars span { overflow-wrap: anywhere; }
+.overview-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+.overview-summary strong { display: block; font-size: 1.8rem; }.overview-summary span { font-size: .8rem; }
+.phase-milestones { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; margin-block: 1rem; }
+.phase-milestones li { padding: 1rem; border: 1px solid #d6dfd4; border-radius: .5rem; min-width: 0; }
+.phase-milestones strong, .phase-milestones span { display: block; overflow-wrap: anywhere; }.phase-milestones span { font-size: .75rem; margin-top: .5rem; }
+.milestone-done { background: #e2f2e6; }.milestone-pending { background: #fff7de; }.milestone-error { background: #fbe5e2; }
+@media (max-width: 1000px) { .overview-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .phase-milestones { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) { .workspace-controls > label:first-child { flex-basis: 100%; } .note-card, .roster-card { padding: 1rem; } .history-filters { grid-template-columns: minmax(0, 1fr); } .catalogue-filters label { min-width: 0; } .resolution-bars > div { grid-template-columns: minmax(0, 1fr); gap: .2rem; } .extracted-header-slot { grid-template-columns: 1.5rem minmax(0, 1fr) 5rem; gap: .5rem; padding-inline: .5rem; } .content-footer { flex-wrap: wrap; } }
+
+/* Keep review actions together, including at narrow window widths. */
+.mapping-action-bar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.mapping-action-bar .btn { max-width: 100%; white-space: normal; }
+.jev-evidence { margin-top: .5rem; font-size: .85rem; overflow-wrap: anywhere; }
+.jev-evidence summary { cursor: pointer; }
+.jev-evidence p { margin: .4rem 0; }
+.raw-cell > .btn { display: block; margin-top: .4rem; }
+
+/* Saved model calls: native modal focus/keyboard handling, bounded viewport. */
+.model-calls-dialog { width: min(1100px, 94vw); max-width: 94vw; max-height: 90dvh; overflow: auto; border: 1px solid var(--border, #ccd6d0); border-radius: 14px; padding: clamp(14px, 3vw, 28px); color: inherit; background: #fff; }
+.model-calls-dialog::backdrop { background: rgb(10 30 24 / 55%); }
+.model-calls-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.model-calls-heading h2 { min-width: 0; overflow-wrap: anywhere; }
+.model-calls-heading button { flex-shrink: 0; }
+.model-calls-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f4f6f4; padding: 14px; border-radius: 8px; max-height: 28rem; overflow: auto; }
+.model-call-card { border-top: 1px solid #d5ddd7; padding-top: 1rem; margin-top: 1.5rem; overflow-wrap: anywhere; }
+.model-calls-dialog code { overflow-wrap: anywhere; }
+
+/* Approval blockers remain visible beside actions and identify the affected columns. */
+.approval-action-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(18rem, .9fr); align-items: start; gap: 1rem; }
+.approval-action-layout .mapping-action-bar { align-items: flex-start; }
+.approval-explanation { min-width: 0; border: 1px solid #b58132; border-radius: .5rem; padding: 1rem; background: #fff7e5; color: #58370b; overflow-wrap: anywhere; }
+.approval-explanation > p, .approval-explanation > ul { margin: .6rem 0 0; }
+.approval-explanation ul { padding-left: 1.25rem; }
+.approval-column-list > li { margin-block: .7rem; }
+.approval-column-link { background: transparent; border: 0; color: #58370b; font: inherit; font-weight: 650; padding: 0; text-decoration: underline; text-align: left; overflow-wrap: anywhere; }
+.approval-column-link:focus-visible { outline: 2px solid #285747; outline-offset: 3px; }
+.approval-ready { border-color: #93b99b; background: #edf7ef; color: #234d30; }
+.mapping-approval-blocked > td { --bs-table-bg: #fff5e4; --bs-table-bg-state: #fff5e4; }
+.mapping-approval-blocked > td.raw-cell { border-left: 4px solid #a76210; }
+.approval-row-badge { display: inline-block; margin-top: .5rem; padding: .25rem .4rem; background: #f8dfb0; border-radius: .25rem; font-size: .75rem; font-weight: 650; color: #58370b; }
+.approval-row-reasons { margin-top: .65rem; padding-left: 1rem; color: #58370b; overflow-wrap: anywhere; }
+[aria-label="Mapping details"]:focus { outline: 2px solid #285747; outline-offset: 3px; }
+@media (max-width: 1100px) { .approval-action-layout { grid-template-columns: minmax(0, 1fr); } }

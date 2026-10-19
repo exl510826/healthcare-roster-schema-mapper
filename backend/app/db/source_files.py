@@ -159,6 +159,9 @@ def insert_source_file(connection, metadata: dict) -> dict:
                 sheet["sheet_name"],
                 sheet["sheet_index"],
             )
+        from app.services.header_reuse import reuse_confirmed_headers
+
+        reuse_confirmed_headers(connection, metadata["source_file_id"])
         result = get_source_file(connection, metadata["source_file_id"])
         connection.commit()
         return result

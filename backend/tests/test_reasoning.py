@@ -78,7 +78,10 @@ def test_hosted_payload_is_allowlisted_and_bounded():
         "roster_id": "PRIVATE_ROSTER",
     }
     payload = build_jev_payload(header, context, candidates(), settings())
-    assert "PRIVATE" not in json.dumps(payload)
+    assert "PRIVATE_RAW" not in json.dumps(payload)
+    assert "PRIVATE_PROVIDER" not in json.dumps(payload)
+    assert "PRIVATE_ROSTER" not in json.dumps(payload)
+    assert payload["state"]["sample_values"] == ["PRIVATE_SAMPLE"]
     assert "Metadata only" not in json.dumps(payload)
     assert set(payload["questions"]["mapping"]["criteria"]) == {
         "a",
@@ -88,7 +91,7 @@ def test_hosted_payload_is_allowlisted_and_bounded():
     }
     assert payload["state"]["left_neighbor"] == "date of birth"
     local = json.dumps(build_qwen_prompt(header, context, candidates(), {"status": "unavailable"}))
-    assert "PRIVATE_SAMPLE" not in local and "PRIVATE_PROVIDER" in local
+    assert "PRIVATE_SAMPLE" in local and "PRIVATE_PROVIDER" in local
     assert "Metadata only" in local
     assert "untrusted" in local and "evidence only" in local
 
@@ -190,7 +193,7 @@ def test_qwen_invalid_output_retries_once_and_failure_preserves_review():
         raise TimeoutError("PRIVATE_SAMPLE")
 
     result = decide_qwen([], candidates(), settings(), broken)
-    assert result["status"] == "unavailable" and "PRIVATE" not in str(result)
+    assert result["status"] == "timeout" and "PRIVATE" not in str(result)
 
 
 @pytest.mark.parametrize("failure", ["not_pulled", "ollama_down", "timeout", "invocation_failure"])
@@ -209,7 +212,10 @@ def test_qwen_operational_failures_return_safe_review_state(failure):
         raise error
 
     result = decide_qwen([], candidates(), settings(), invoke)
-    assert result["decision"] == "needs_review" and result["status"] == "unavailable"
+    assert result["decision"] == "needs_review"
+    assert result["status"] == (
+        "timeout" if isinstance(error, (TimeoutError, httpx.TimeoutException)) else "unavailable"
+    )
     assert "PRIVATE" not in str(result)
 
 
@@ -220,11 +226,14 @@ def test_langchain_qwen_boundary_discards_thinking_and_honors_config(monkeypatch
 
     def model(**kwargs):
         observed.update(kwargs)
-        return SimpleNamespace(
-            invoke=lambda _: SimpleNamespace(
+
+        async def ainvoke(_, **options):
+            assert options["stream"] is False
+            return SimpleNamespace(
                 content=json.dumps(qwen_result()), additional_kwargs={"reasoning_content": "HIDDEN"}
             )
-        )
+
+        return SimpleNamespace(ainvoke=ainvoke)
 
     monkeypatch.setattr(langchain_ollama, "ChatOllama", model)
     configured = {**settings(), "base_url": "http://127.0.0.1:11434"}
@@ -347,7 +356,10 @@ def test_jev_http_boundary_failures_are_sanitized(monkeypatch, failure, expected
 
     monkeypatch.setattr(httpx, "Client", lambda **_: nullcontext(SimpleNamespace(post=post)))
     result = invoke_jev({}, candidates(), settings())
-    assert result == {"status": expected}
+    assert result["status"] == expected
+    if failure == "unauthorized":
+        assert result["http_status"] == 401
+    assert "PRIVATE_ERROR" not in json.dumps(result)
 
 
 def test_evaluation_metrics_and_threshold_replay_use_measured_provider_outcomes():

@@ -72,7 +72,7 @@ it('shows current decision, baseline boundary, grouped operations and field-leve
   expect(within(details).getByText(/Grouped operation/)).toHaveTextContent('2 submitted mappings');
   expect(within(details).getByText('bulk-operation')).toBeVisible();
   expect(within(details).getByText('Mapping Approved')).toBeVisible();
-  expect(within(details).getByRole('link', { name: 'Open current roster in workspace' })).toHaveAttribute('href', '#workspace?view=headers&file=file-1&sheet=sheet-1');
+  expect(within(details).getByRole('link', { name: 'Open current roster in workspace' })).toHaveAttribute('href', '#header-history?view=headers&file=file-1&sheet=sheet-1');
   expect(within(details).queryByRole('button', { name: /restore|rollback|undo/i })).not.toBeInTheDocument();
   expect(within(details).getAllByText('draft').length).toBeGreaterThan(0);
   expect(within(details).getByText('approved')).toBeVisible();
