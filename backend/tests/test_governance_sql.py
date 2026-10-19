@@ -172,9 +172,30 @@ def test_mapping_and_audit_failures_roll_back_each_other(governed, monkeypatch):
 
 def test_baseline_truthfulness_and_immutable_audit(governed):
     client, _, _, scope, headers = governed
-    baseline = check(client.get("/api/audit-events?entity_type=mapping_decision&page_size=200"))[
-        "items"
-    ]
+    # Build this test's own legacy baseline instead of relying on old database data.
+    from app.db.audit import append_event
+
+    legacy = save(client, scope, [input_for(headers[1])])[0]
+    with open_connection(load_settings()) as connection:
+        append_event(
+            connection,
+            str(uuid4()),
+            "mapping_decision",
+            legacy["mapping_decision_id"],
+            "mapping_baseline",
+            after={"revision_number": 1},
+            metadata={"backfilled": True, "reason": "Phase 5 audit baseline"},
+            catalogue_version_id=legacy["catalogue_version_id"],
+            actor_type="system",
+            actor_id=None,
+        )
+        connection.commit()
+    baseline = check(
+        client.get(
+            "/api/audit-events?entity_type=mapping_decision&entity_id="
+            + legacy["mapping_decision_id"]
+        )
+    )["items"]
     entry = next(event for event in baseline if event["event_type"] == "mapping_baseline")
     assert entry["actor_type"] == "system" and entry["before_state"] is None
     assert entry["metadata"] == {"backfilled": True, "reason": "Phase 5 audit baseline"}

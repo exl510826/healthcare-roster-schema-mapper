@@ -7,17 +7,15 @@ from fastapi import HTTPException
 from app.db.audit import append_event
 from app.db.catalogue import current_version, lock_catalogue
 from app.db.queries import fetch_active_canonical_columns, fetch_active_lob_targets
-from app.db.source_files import get_source_file
 from app.db.source_headers import get_source_headers
 from app.services.audit import mapping_event, mapping_snapshot
 from app.validation.mapping import apply_status_transition, validate_mapping_decision
 
 
 def require_sheet(connection, file_id: str, sheet_id: str) -> dict:
-    file = get_source_file(connection, file_id)
-    if file is None or not any(sheet["source_sheet_id"] == sheet_id for sheet in file["sheets"]):
-        raise HTTPException(404, "This file/sheet was not found. Reopen an uploaded file.")
-    return file
+    from app.services.extraction_state import require_current_extraction
+
+    return require_current_extraction(connection, file_id, sheet_id)
 
 
 def fetch_saved_decisions(connection, sheet_id: str) -> list[dict]:
@@ -88,10 +86,16 @@ def fetch_saved_decisions(connection, sheet_id: str) -> list[dict]:
     return records
 
 
-def get_mapping_workspace(connection, file_id: str, sheet_id: str) -> dict:
+def get_mapping_workspace(connection, file_id: str, sheet_id: str, expected_revision=None) -> dict:
     from app.db.lob_defaults import defaults_for_catalogue
 
     source = require_sheet(connection, file_id, sheet_id)
+    revision = source["extraction"]["revision"]
+    if expected_revision is not None and expected_revision != revision:
+        raise HTTPException(409, "Extraction changed. Reopen the current mapping.")
+    headers = get_source_headers(connection, sheet_id)
+    if not headers or any(header["extraction_revision"] != revision for header in headers):
+        raise HTTPException(409, "Extraction changed while loading. Reopen the current mapping.")
     defaults = defaults_for_catalogue(connection)
     from app.output_schema.catalogue import scope_catalogue
 
@@ -109,7 +113,8 @@ def get_mapping_workspace(connection, file_id: str, sheet_id: str) -> dict:
             output_schema_version=source.get("output_schema_version"),
         )
     return {
-        "headers": get_source_headers(connection, sheet_id),
+        "headers": headers,
+        "extraction": source["extraction"],
         "decisions": saved,
         "source_lob": source.get("lob"),
         "output_schema_id": source.get("output_schema_id"),
@@ -130,6 +135,10 @@ def save_mapping_decisions(
     reasoning_evidence=None,
     dry_run=False,
     approval_mode=None,
+    expected_revision=None,
+    commit=True,
+    sheet_attestation=False,
+    proposal_records=None,
 ) -> dict:
     from app.db.memory import lock_memory, resolve_sheet, sync_mapping_memory
     from app.memory.config import load_overlap_threshold
@@ -146,6 +155,20 @@ def save_mapping_decisions(
             file_id,
         ).fetchone()
         workspace = get_mapping_workspace(connection, file_id, sheet_id)
+        if (
+            not sheet_attestation
+            and not dry_run
+            and connection.execute(
+                "SELECT COUNT(*) FROM agent_mapper.sheet_mapping_runs WHERE source_sheet_id=?",
+                sheet_id,
+            ).fetchone()[0]
+        ):
+            raise HTTPException(409, "Use the sheet draft and Approve File Mapping for this sheet.")
+        if (
+            expected_revision is not None
+            and workspace["extraction"]["revision"] != expected_revision
+        ):
+            raise HTTPException(409, "Extraction changed. Reopen the current mapping.")
         source = require_sheet(connection, file_id, sheet_id)
         if source.get("archived"):
             raise HTTPException(409, "Archived demo mappings are read-only.")
@@ -225,6 +248,10 @@ def save_mapping_decisions(
         for request in validated:
             old = previous.get(request["source_header_id"])
             record = apply_status_transition(request, old, now)
+            if sheet_attestation:
+                # The new persisted sheet draft already supplies the review revision boundary.
+                record["status"] = request["status"]
+                record["reviewed_at"] = now
             record["provenance_json"] = None
             ai_evidence = (reasoning_evidence or {}).get(request["source_header_id"])
             if ai_evidence:
@@ -456,6 +483,30 @@ def save_mapping_decisions(
                         }
                     ),
                 )
+            if proposal_records and request["source_header_id"] in proposal_records:
+                proposal = proposal_records[request["source_header_id"]]
+                if proposal["tier_used"].startswith("tier_"):
+                    current_memory = suggestions.get(request["source_header_id"], {})
+                    if current_memory.get("resolution") != "matched" or any(
+                        current_memory.get(key) != proposal.get(key)
+                        for key in ("standardized_col_id", "lob_target_id")
+                    ):
+                        raise HTTPException(
+                            409, "Memory evidence changed. Re-run or review a manual decision."
+                        )
+                record.update(
+                    tier_used=proposal["tier_used"],
+                    reasoning_summary=proposal["reasoning_summary"],
+                    provenance_json=proposal.get("provenance_json"),
+                )
+                if proposal.get("conflict_resolution") and proposal["tier_used"] == "manual":
+                    prepared_policy["memory"][request["source_header_id"]] = {
+                        "resolution": "reviewer_resolved"
+                    }
+                    record["provenance_json"] = {
+                        **(record["provenance_json"] or {}),
+                        "memory_conflict_resolution": proposal["conflict_resolution"],
+                    }
             governance = evaluate_record(connection, record, request, prepared_policy, version, old)
             evaluations.append({"source_header_id": record["source_header_id"], **governance})
             if dry_run:
@@ -463,8 +514,11 @@ def save_mapping_decisions(
             validate_approval(
                 record,
                 governance,
-                approval_mode == "bulk"
-                or sum(item["status"] in {"approved", "no_mapping"} for item in requests) > 1,
+                not sheet_attestation
+                and (
+                    approval_mode == "bulk"
+                    or sum(item["status"] in {"approved", "no_mapping"} for item in requests) > 1
+                ),
             )
             record["provenance_json"] = {
                 **(record["provenance_json"] or {}),
@@ -591,7 +645,8 @@ def save_mapping_decisions(
         if changed_ids:
             sync_mapping_memory(connection, changed_ids)
         result = get_mapping_workspace(connection, file_id, sheet_id)
-        connection.commit()
+        if commit:
+            connection.commit()
         return result
     except Exception:
         connection.rollback()

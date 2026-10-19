@@ -1,5 +1,7 @@
 import json
 
+from app.reasoning.sample_context import sample_context
+
 SYSTEM_V1 = """Map one healthcare roster source header to an approved canonical candidate.
 Choose only a canonical_id supplied in Top-K. Never invent an ID. If none is valid,
 return no_valid_mapping. If evidence is ambiguous or insufficient, return needs_review.
@@ -16,6 +18,7 @@ def build_qwen_prompt(header, context, candidates, jev):
         key: header.get(key)
         for key in ("raw_header", "normalized_header", "inferred_data_type", "neighbor_headers")
     }
+    source.update(sample_context(header))
     data = {
         "source": source,
         "context": {

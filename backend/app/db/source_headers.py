@@ -43,6 +43,8 @@ def replace_source_headers(
     detection_status: str,
     headers: list[dict],
     discard_mappings: bool = False,
+    expected_revision: int | None = None,
+    commit: bool = True,
 ) -> list[dict]:
     from app.db.memory import fingerprint_revision, lock_memory
 
@@ -62,11 +64,21 @@ def replace_source_headers(
         )
         old = cursor.fetchone()
         before = {"selected_header_row": old[0], "current_extraction_revision": old[1]}
+        if expected_revision is not None and expected_revision != old[1]:
+            raise HTTPException(
+                409, "Extraction changed. Reload the saved headers before retrying."
+            )
         existing = connection.execute(
             "SELECT COUNT(*) FROM agent_mapper.mapping_decisions d "
             "JOIN agent_mapper.source_headers h ON h.source_header_id=d.source_header_id "
             "WHERE h.source_sheet_id=? AND h.active=1",
             sheet_id,
+        ).fetchone()[0]
+        existing += connection.execute(
+            "SELECT COUNT(*) FROM agent_mapper.sheet_mapping_runs "
+            "WHERE source_sheet_id=? AND extraction_revision=?",
+            sheet_id,
+            old[1],
         ).fetchone()[0]
         if existing and not discard_mappings:
             raise HTTPException(
@@ -144,7 +156,8 @@ def replace_source_headers(
             )
         fingerprint_revision(connection, sheet_id, revision)
         result = get_source_headers(connection, sheet_id)
-        connection.commit()
+        if commit:
+            connection.commit()
         return result
     except Exception:
         connection.rollback()

@@ -5,23 +5,23 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 test.setTimeout(300000);
 test.use({ actionTimeout: 20000 });
-const root = path.resolve('../docs/evidence/phase-8');
+const root = path.resolve('../.local/cr001-tests/legacy/phase-8');
 const row = (page: Page) => page.getByRole('row', { name: 'Mapping column A', exact: true });
 async function open(page: Page, request: APIRequestContext, kind: string) {
   const response = await request.post('/api/semantic/rebuild', { timeout: 180000 }); expect(response.status()).toBe(200); expect((await response.json()).status).toBe('ready');
   const fileResponse = await request.post('/api/files', { multipart: { file: { name: `MEDICAID_TX_R${randomUUID().replaceAll('-', '')}_Example_20261017T120000.csv`, mimeType: 'text/csv', buffer: Buffer.from(`member identifier phase8 ${kind} ${randomUUID()}\nSYNTHETIC_PRIVATE_SAMPLE\n`) } } }); expect(fileResponse.status()).toBe(201);
   const file = await fileResponse.json(); const scope = `/api/files/${file.source_file_id}/sheets/${file.sheets[0].source_sheet_id}`;
   expect((await request.post(scope + '/extract', { data: { header_row: 0 } })).status()).toBe(200);
-  await page.goto(`/#workspace?file=${file.source_file_id}`); await page.getByRole('button', { name: 'Manual mapping', exact: true }).click();
+  await page.goto(`/#workspace?file=${file.source_file_id}`); await page.getByRole('link', { name: 'Manual Mapping', exact: true }).click();
   await expect(page.getByText('Saved state loaded', { exact: true })).toBeVisible();
-  const retrieved = page.waitForResponse(response => response.url().endsWith('/semantic/retrieve'), { timeout: 180000 });
+  const retrieved = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/semantic/retrieve'), { timeout: 180000 });
   await page.getByRole('button', { name: 'Retrieve semantic candidates', exact: true }).click(); expect((await retrieved).status()).toBe(200);
-  const reasoning = page.waitForResponse(response => response.url().endsWith(scope + '/reason'), { timeout: 240000 });
+  const reasoning = page.waitForResponse(response => new URL(response.url()).pathname.endsWith(scope + '/reason'), { timeout: 240000 });
   await row(page).getByRole('button', { name: 'Get AI recommendation', exact: true }).click(); const reasoned = await reasoning; expect(reasoned.status()).toBe(200);
   return { scope, result: await reasoned.json() };
 }
 async function save(page: Page, request: APIRequestContext, scope: string) {
-  const pending = page.waitForResponse(response => response.url().endsWith(scope + '/mapping') && response.request().method() === 'PUT', { timeout: 180000 });
+  const pending = page.waitForResponse(response => new URL(response.url()).pathname.endsWith(scope + '/mapping') && response.request().method() === 'PUT', { timeout: 180000 });
   await page.getByRole('button', { name: 'Save mappings', exact: true }).click(); expect((await pending).status()).toBe(200);
   await expect(page.getByRole('button', { name: 'Save mappings', exact: true })).toBeDisabled();
   return (await (await request.get(scope + '/mapping')).json()).decisions[0];

@@ -5,7 +5,9 @@ const fixture = (name: string) => path.resolve('../backend/tests/fixtures', name
 
 test('workbook sheets, override, duplicate/blank headers, re-extraction and refresh', async ({ page, request }, testInfo) => {
   await page.goto('/#workspace');
+  await page.getByLabel('LOB Output').selectOption('');
   await page.getByLabel('Roster file', { exact: true }).setInputFiles(fixture('multiple_sheets.xlsx'));
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'multiple_sheets.xlsx', exact: true }) }).first().getByRole('link', { name: 'Header Detection', exact: true }).click();
   await expect(page.getByText('multiple_sheets.xlsx', { exact: true })).toBeVisible();
   await page.getByLabel('Worksheet').selectOption({ label: 'Roster' });
   await expect(page.getByText('Suggested header: row 4.', { exact: true })).toBeVisible();
@@ -15,7 +17,7 @@ test('workbook sheets, override, duplicate/blank headers, re-extraction and refr
   let region = page.getByRole('region', { name: 'Extracted headers' });
   await expect(region.getByRole('cell', { name: 'Synthetic Person 0', exact: true })).toBeVisible();
   await page.getByLabel('Header row (starts at 1)').fill('4');
-  await expect(page.getByRole('alert')).toContainText('Previous results are hidden');
+  await expect(page.getByRole('status').filter({ hasText: 'Selection changed.' })).toBeVisible();
   await expect(region).not.toBeVisible();
   await page.getByRole('button', { name: 'Re-extract headers' }).click();
   region = page.getByRole('region', { name: 'Extracted headers' });
@@ -49,7 +51,9 @@ test('workbook sheets, override, duplicate/blank headers, re-extraction and refr
 
 test('CSV upload, preview, extraction and malformed-file feedback', async ({ page }, testInfo) => {
   await page.goto('/#workspace');
+  await page.getByLabel('LOB Output').selectOption('');
   await page.getByLabel('Roster file', { exact: true }).setInputFiles(fixture('simple.csv'));
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'simple.csv', exact: true }) }).first().getByRole('link', { name: 'Header Detection', exact: true }).click();
   await expect(page.getByLabel('Worksheet').getByRole('option')).toHaveCount(1);
   await expect(page.getByLabel('Worksheet').getByRole('option')).toHaveText('CSV');
   await expect(page.getByText('Suggested header: row 1.', { exact: true })).toBeVisible();
@@ -61,9 +65,11 @@ test('CSV upload, preview, extraction and malformed-file feedback', async ({ pag
   await expect(region.getByText('boolean', { exact: true })).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: testInfo.outputPath('csv-extraction.png'), fullPage: true, animations: 'disabled' });
+  await page.getByRole('link', { name: 'Back to Mapping Workspace', exact: true }).click();
+  await expect(page.getByLabel('Roster file', { exact: true })).toBeEnabled();
   await page.getByLabel('Roster file', { exact: true }).setInputFiles(fixture('corrupt.xlsx'));
   await expect(page.getByRole('alert')).toContainText('Workbook is corrupt');
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: testInfo.outputPath('invalid-file-error.png'), fullPage: true, animations: 'disabled' });
-  await expect(region).toBeVisible();
+  await expect(page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'simple.csv', exact: true }) }).first().getByRole('status')).toContainText('Header Extracted');
 });

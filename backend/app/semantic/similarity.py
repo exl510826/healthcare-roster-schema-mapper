@@ -24,6 +24,9 @@ def deserialize_vector(value, dimension):
 def cosine_top_k(query, entries, top_k):
     if not entries:
         return []
+    # SQL does not promise retrieval order. A stable matrix row order also keeps
+    # BLAS reduction paths stable (including the final partial block of rows).
+    entries = sorted(entries, key=lambda item: item["canonical_id"])
     matrix = np.stack([item["vector"] for item in entries]).astype(np.float64)
     # Float64 accumulation over stored float32 vectors; canonical ID breaks exact ties.
     scores = matrix @ np.asarray(query, dtype=np.float64)

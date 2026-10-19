@@ -1,547 +1,271 @@
-# 7. Complete worked example — follow one roster through the app
+# A complete example: from upload to approved report
 
-[Guide index](README.md) · [UI reference](02-ui-working.md) · [Backend reference](03-backend-working.md)
+[Guide index](README.md) · [Main guide](../AGENT-MAPPER-EXPLAINED.md)
 
-This chapter follows a fictional operator through a synthetic file. It shows the browser state, saved state and reason for each action.
+Updated 18 October 2026. Follow one fictional file and watch which records appear. Model suggestions and scores in explanations are illustrative; the app does not receive an answer key with a normal upload.
 
-**Example assumption:** V1 definitions and curated aliases are available. Which memory tier wins depends on your existing approved data. The walkthrough does not claim these exact clicks/IDs were executed while writing it.
+## Follow one workbook
 
-
-## Find a topic
-
-- [7.1 The file we receive](#71-the-file-we-receive)
-- [7.2 Select the output definition before uploading](#72-select-the-output-definition-before-uploading)
-- [7.3 Upload the workbook](#73-upload-the-workbook)
-- [7.4 Choose Providers and row 4](#74-choose-providers-and-row-4)
-- [7.5 Extract Headers](#75-extract-headers)
-- [7.6 Open Manual mapping](#76-open-manual-mapping)
-- [7.7 Ask memory before choosing manually](#77-ask-memory-before-choosing-manually)
-- [7.8 Apply the four positive suggestions](#78-apply-the-four-positive-suggestions)
-- [7.9 Save the drafts first](#79-save-the-drafts-first)
-- [7.10 Review the first row and approve it](#710-review-the-first-row-and-approve-it)
-- [7.11 Decide that Vendor_Comments does not belong](#711-decide-that-vendor_comments-does-not-belong)
-- [7.12 Inspect History](#712-inspect-history)
-- [7.13 Export and inspect the result](#713-export-and-inspect-the-result)
-- [7.14 What this export has not done](#714-what-this-export-has-not-done)
-- [7.15 Branch: there is no memory match, so use candidates](#715-branch-there-is-no-memory-match-so-use-candidates)
-- [7.16 Branch: ask AI about those candidates](#716-branch-ask-ai-about-those-candidates)
-- [7.17 Branch: separately review the discovered knowledge](#717-branch-separately-review-the-discovered-knowledge)
-- [7.18 Branch: manually select an invalid target](#718-branch-manually-select-an-invalid-target)
-- [7.19 Branch: duplicate canonical versus duplicate raw header](#719-branch-duplicate-canonical-versus-duplicate-raw-header)
-- [7.20 Branch: a hard type conflict](#720-branch-a-hard-type-conflict)
-- [7.21 Branch: edit an already reviewed mapping](#721-branch-edit-an-already-reviewed-mapping)
-- [7.22 Branch: another browser saved first](#722-branch-another-browser-saved-first)
-- [7.23 Branch: a Save click partly succeeded](#723-branch-a-save-click-partly-succeeded)
-- [7.24 Branch: choose a different header row later](#724-branch-choose-a-different-header-row-later)
-- [7.25 Branch: change the catalogue](#725-branch-change-the-catalogue)
-- [7.26 Branch: future files use the reviewed work](#726-branch-future-files-use-the-reviewed-work)
-- [7.27 End state: what exists where?](#727-end-state-what-exists-where)
-
-## 7.1 The file we receive
-
-Filename:
+Assume a new fictional workbook with two sheets:
 
 ```text
-MEDICAID_TX_R1001_Aetna_20261020T090000.xlsx
+MEDICAID_TX_R1001_ExampleCare_20261018T090000.xlsx
+  Instructions
+  Provider_Demographics
 ```
 
-Two sheets:
+Provider_Demographics has a title in row 1 and these headers in row 4:
 
-```text
-Instructions
-Providers
-```
+| Position | Source label | Intended meaning | Output |
+|---|---|---|---|
+| A | Rendering NPI | PROVIDER_NPI | NPI |
+| B | Given Name | PROVIDER_FIRST_NAME | FirstName |
+| C | Practice Zip | PROVIDER_ZIP_CODE | ZipCode |
+| D | Vendor Note | NO_VALID_MAPPING | None |
 
-Providers sheet:
+This answer table is supplied for teaching. An arbitrary new file does not arrive with correct labels already known to the app.
 
-| Excel row | A | B | C | D | E |
-|---:|---|---|---|---|---|
-| 1 | Monthly provider submission | | | | |
-| 2 | Synthetic demonstration data | | | | |
-| 3 | | | | | |
-| 4 | NPI 1 | Prov FName | Practice Zip | Medicaid Eff Date | Vendor_Comments |
-| 5 | 0000001000 | Example | 00501 | 2025-01-02 | Test submission |
-| 6 | 0000001001 | Sample | 00502 | 2025-02-03 | Internal note |
+## What changes after each action?
 
-NPI/ZIP values are stored as text. These are fabricated example values, not real provider identifiers/people.
-
-Our intended meanings:
-
-| Raw header | Canonical | Final target |
+| You do | What the UI shows | What SQL now contains |
 |---|---|---|
-| NPI 1 | PROVIDER_NPI | NPI |
-| Prov FName | PROVIDER_FIRST_NAME | FirstName |
-| Practice Zip | PROVIDER_ZIP_CODE | ZipCode |
-| Medicaid Eff Date | PROVIDER_MEDICAID_EFFECTIVE_DATE | MedicaidEffectiveDate |
-| Vendor_Comments | NO_VALID_MAPPING | None |
+| Header History: choose V1 | The selected output definition. | No new file yet; this choice is in the browser. |
+| Upload | Two sheet cards. | One file row and two sheet rows; local storage keeps the workbook. |
+| Reject Instructions, with a reason | That sheet is Rejected; sibling is still usable. | Its workflow rejection plus audit. |
+| Provider_Demographics: preview row 4 | Suggested/selected row and source preview. | No new header extraction merely from preview. |
+| Extract Headers | Four headers, with details in the internal scroll box. | H1: four header rows, fingerprint and updated parse/extraction state. |
+| Save Header | Headers Saved; mapping unlocked for this sheet. | Confirmation C1, workflow pointer to H1 and audit. |
+| Workspace: Start Mapping | Processing progress, then mapping draft. | Run M1, progress/results in `rows_json`, possible pending model discoveries. |
+| Review/correct dropdowns | Unsaved changes. | Prior saved draft unchanged until Save Draft. |
+| Save Draft | Draft saved; no approval recorded. | Run JSON updated, edit version increased and draft-save audit. |
+| Approve File Mapping | Entire sheet approved. | Four reviewed decisions, eligible memory, fixed M1 snapshot and audit in one transaction. |
+| Download Mapping JSON | Approved mapping report. | Export audit added; approved answers unchanged. |
+| Edit Mapping | M2 draft based on M1. | New run row; M1 remains fixed. No model rerun merely from copying the approval into an editable draft. |
 
-This answer table is supplied here for teaching. The app does not get it automatically with an arbitrary upload.
+If the original file already has active confirmed headers or memory, earlier steps can reuse that information. Do not use an assumed empty database as a description of your current live data.
 
-## 7.2 Select the output definition before uploading
+Creating an M2 draft does not itself invalidate M1's reviewed memory. The approved decision/memory view changes when a later successful approval changes the official outcomes, or when another relevant maintenance/configuration rule makes evidence unusable.
 
-**You do:** open Mapping Workspace and select Medicaid Provider Demographics V1.
-
-**The app does:** keeps the choice for the next upload.
-
-```text
-Browser choice: V1
-Database: no new file yet
-```
-
-**Why:** the same internal field could have different external output names in a future schema. We must know which output configuration this file uses.
-
-## 7.3 Upload the workbook
-
-**You do:** Choose file and select the workbook.
-
-**The app does:** checks size/content, stores it under a generated token, inserts source file/sheet metadata and parses filename context.
+## How Workspace reflects the example
 
 ```text
-Original name: MEDICAID_TX_R1001_Aetna_20261020T090000.xlsx
-Context:       MEDICAID / TX / R1001 / Aetna
-Schema:        MEDICAID_PROVIDER_DEMOGRAPHICS_V1
-Status:        uploaded
-Sheets:        Instructions, Providers
+After upload:
+  Headers Pending → Mapping Locked → Metrics Pending
+
+After Save Header:
+  Headers Saved → Ready for Mapping → Metrics Pending
+
+After classification:
+  Headers Saved → Mapping Ready for Review → Draft Metrics Ready
+
+After approval:
+  Headers Saved → Mapping Approved → Approved Metrics / Exports
 ```
 
-**Saved data now:** source_files + source_sheets and the local workbook. No canonical mappings exist merely because the upload succeeded.
+Summary counts describe the records on the loaded page, not an all-time company total. Discovery pages use paging by uploaded files; one workbook can produce several sheet cards.
 
-**If upload fails:** correct the unsupported/invalid/oversized file and choose it again. Do not assume the old file changed because a new upload failed.
+## Walk through the clicks slowly
 
-## 7.4 Choose Providers and row 4
+### Step 1: choose the business output
 
-**You do:** select Providers. Inspect the preview. Set Header row to 4 or use the suggestion only after checking it.
+Open Header Detection History and choose Medicaid Provider Demographics V1.
 
 ```text
-Row 1 is a title, not five meaningful headers.
-Row 4 contains the actual column names.
+Browser selection = V1
+New SQL file rows = 0
 ```
 
-Click **Preview selected row** if needed. Expanding Detection scores explains the structural suggestion; it is not an AI explanation of NPI.
+The output choice names the expected vocabulary. It is not a preview of a completed transformed dataset.
 
-**Saved data now:** still no extracted header change. Sheet/row choice in the browser waits for extraction.
+### Step 2: upload and separate the sheets
 
-## 7.5 Extract Headers
-
-**You do:** click Extract Headers.
-
-**The app does:** sends `header_row: 3` because API indexes start at zero, reads bounded source context and writes the new extraction/fingerprint.
-
-Example extracted result:
-
-| Position | Raw | Normalized | Inferred type | Limited sample |
-|---|---|---|---|---|
-| A / 0 | NPI 1 | npi 1 | string | 0000001000 |
-| B / 1 | Prov FName | prov fname | string | Example |
-| C / 2 | Practice Zip | practice zip | string | 00501 |
-| D / 3 | Medicaid Eff Date | medicaid eff date | date | 2025-01-02 |
-| E / 4 | Vendor_Comments | vendor comments | string | Test submission |
-
-Neighbor example:
+Upload the workbook. You see one card per sheet, while local storage has one original workbook.
 
 ```text
-Column C:
-  left = Prov FName
-  right = Medicaid Eff Date
+source_files F1
+  source_sheets S1: Instructions
+  source_sheets S2: Provider_Demographics
 ```
 
-**Saved data now:** five source_headers plus the structure_fingerprint and sheet extraction state. Still no saved mapping decisions.
+Reject Instructions with a reason if it is unsuitable. That creates its own workflow state/audit. S2 can still proceed.
 
-## 7.6 Open Manual mapping
+### Step 3: choose row 4, extract and Save Header
 
-**You do:** click Manual mapping.
-
-**The app does:** loads current headers, any saved decisions and V1 lookup choices.
+Open S2's Header Detection. Inspect row 4; click Select row 4 or enter 4 in the row control. The API receives row index 3.
 
 ```text
-Raw              Canonical  Target  Status
-NPI 1            empty      empty   Unmapped
-Prov FName       empty      empty   Unmapped
-Practice Zip     empty      empty   Unmapped
-Medicaid Eff Date empty      empty   Unmapped
-Vendor_Comments  empty      empty   Unmapped
+Extract Headers:
+  A / HA1 = Rendering NPI
+  B / HB1 = Given Name
+  C / HC1 = Practice Zip
+  D / HD1 = Vendor Note
+  H1 = current extraction
+
+Save Header:
+  C1 = fixed H1 confirmation
+  sheet_workflows.confirmed_revision = 1
 ```
 
-Unmapped is the browser representation of no saved choice. It is not a fake saved canonical.
+The header confirmation says “these are the correct incoming labels.” It does not approve any canonical mapping. No Manual Mapping button is needed in this phase. Open Workspace or Mapping History to continue.
 
-## 7.7 Ask memory before choosing manually
+### Step 4: start the mapping job
 
-**You do:** click Resolve memory.
-
-Illustrative result, assuming no narrower reviewed structure/context answers but applicable curated aliases:
+Workspace should show Headers Saved and Ready for Mapping. Click Start Mapping.
 
 ```text
-A: T0 miss → T1 miss → T2 miss → T3 matched PROVIDER_NPI
-B: T0 miss → T1 miss → T2 miss → T3 matched PROVIDER_FIRST_NAME
-C: T0 miss → T1 miss → T2 miss → T3 matched PROVIDER_ZIP_CODE
-D: T0 miss → T1 miss → T2 miss → T3 matched PROVIDER_MEDICAID_EFFECTIVE_DATE
-E: no applicable reviewed answer
+New run R1, mapping revision M1
+  rows_json contains one item for HA1, HB1, HC1, HD1
+  status moves queued → running → draft
 ```
 
-**Important:** the app displays suggestions, but the mapping dropdowns have not been saved or approved.
-
-If you already have exact/same-context approved memory, Tier 0/1 may win instead. That is expected, not a contradiction of this example.
-
-## 7.8 Apply the four positive suggestions
-
-**You do:** click Apply Memory Suggestions.
+The app checks memory first. If your database already has reviewed layouts/aliases, some or all rows can resolve there. For teaching, assume C resolves through reviewed memory and the other three have usable candidate lists.
 
 ```text
-Raw           Canonical                         Target     Status
-NPI 1         PROVIDER_NPI                      NPI        Draft
-Prov FName    PROVIDER_FIRST_NAME               FirstName  Draft
-Practice Zip  PROVIDER_ZIP_CODE                 ZipCode    Draft
-Medicaid...   PROVIDER_MEDICAID_EFFECTIVE_DATE   Medicaid...Draft
-Vendor...     empty                             empty      Unmapped
+C: memory → draft PROVIDER_ZIP_CODE → ZipCode
+A, B, D: one JEV batch of 3 headers
+A/B: clear JEV choices → draft results
+D: unresolved → one Qwen batch of 1 header
+D: no_valid_mapping → negative draft
 ```
 
-**Browser:** four local drafts, with memory acceptance intent.
+This is one possible response path, not a promised outcome for these phrases. Real active memory, model outputs and configuration determine the route.
 
-**SQL:** still no new mapping decisions for this example. Applying suggestions is not Save.
+### Step 5: inspect the grid
 
-If you instead choose a canonical manually, its default target also fills. The final tier is Manual rather than falsely claiming memory accepted unchanged.
+| Row | Review question | Intended answer |
+|---|---|---|
+| A | Is it the national provider ID, not Medicaid enrollment ID? | PROVIDER_NPI → NPI |
+| B | Is it the individual given name? | PROVIDER_FIRST_NAME → FirstName |
+| C | Is leading-zero postal text preserved? | PROVIDER_ZIP_CODE → ZipCode |
+| D | Does it belong in the supported output? | NO_VALID_MAPPING |
 
-## 7.9 Save the drafts first
+A star marks model advice; Tier Used identifies the proposal source. Neither tells you the sheet is approved. Use Details for source/evidence and rule messages.
 
-**You do:** click Save mappings with A–D as drafts and E still untouched.
+The canonical/target cells are dropdowns. If a model chooses the wrong field, select the correct one. That makes the final source Manual while retaining earlier advice as evidence.
 
-**Backend does:** reruns/verifies memory evidence, checks IDs/schema/targets/current source and writes the four drafts in the request transaction.
+### Step 6: Save Draft
+
+Suppose A was wrong and you correct it to PROVIDER_NPI.
 
 ```text
-mapping_decisions:
- A–D: Draft / revision 1 / appropriate tier provenance
+Before saving:
+  Browser A = corrected choice, unsaved
+  SQL run A = earlier saved choice
 
-audit_events:
- mapping creation events, grouped by request operation
-
-approved_mapping_memory:
- no new entries for these drafts
+After Save Draft:
+  SQL run A = corrected choice
+  edit_version increases
+  mapping_draft_saved audit recorded
+  no reviewed approval has been created merely by this save
 ```
 
-**Why no approved memory?** The answers are saved for work continuity, but you have not yet reviewed them as final decisions.
+If you inspect only mapping_decisions here, you can miss the saved draft. Read sheet_mapping_runs.rows_json. The run holds this unfinished work.
 
-Refresh now: the saved drafts should return. Unsaved-only edits would not survive.
+### Step 7: approve the entire sheet
 
-## 7.10 Review the first row and approve it
-
-**You do:** open Details A.
-
-Check:
+Review all four rows, save any local changes, resolve blockers/supported warnings, supply Reviewer, then click Approve File Mapping and confirm.
 
 ```text
-Raw meaning: NPI 1
-Canonical:   PROVIDER_NPI
-Target:      NPI
-Type/sample: identifier-like text preserved
-Policy:      no hard block; may say Needs Review without calibration
+One transaction:
+  reviewed decisions for HA1/HB1/HC1/HD1
+  eligible positive/negative memory
+  fixed approved_snapshot_json for M1
+  reviewer/time and audit
 ```
 
-Click **Approve A**, then **Save mappings**.
+D's reviewed negative answer has null canonical and output target. It is not a fake canonical named NO_VALID_MAPPING and it does not delete column D from the workbook.
+
+A filter showing only A does not limit approval to A. The action approves every current header in the sheet.
+
+### Step 8: reopen and export
+
+Open Mapping History, find M1, expand Metrics and download Mapping Excel or Mapping JSON.
 
 ```text
-After Approve, before Save:
-  BROWSER A = Approved / unsaved
-  SQL A     = Draft / revision 1
-
-After successful Save:
-  SQL A = Approved / revision 2 / review timestamp
-  Audit = Draft → Approved
-  Approved memory = active entry tied to decision revision 2
+Export records:
+Rendering NPI → PROVIDER_NPI → NPI
+Given Name → PROVIDER_FIRST_NAME → FirstName
+Practice Zip → PROVIDER_ZIP_CODE → ZipCode
+Vendor Note → NO_VALID_MAPPING
 ```
 
-Repeat individual review for B–D. Needs Review does not mean the complete mapping cannot be approved individually; it means the normal policy has not authorized bulk confidence-based acceptance.
+The report comes from M1's fixed snapshot. Downloading adds export audit. It does not rewrite M1 or export a newly transformed set of provider rows.
 
-## 7.11 Decide that Vendor_Comments does not belong
+## What if the same delivery returns?
 
-**You do:** choose NO_VALID_MAPPING for E and click Save.
+### Same contents and filename
 
-```text
-E:
-  standardized_col_id = NULL
-  lob_target_id = NULL
-  status = no_mapping
-  reviewed_at = backend timestamp
-```
+If the output and sheet identity also match a usable confirmation, the upload reuses the confirmed header interpretation. The card says Headers Saved/reused. The new file/sheet/header records have new IDs.
 
-There is no separate target to select. Manual No Mapping plus explicit Save is the review decision.
+It does not copy mapping approval. Its mapping job still passes through normal reviewed memory/rules and human sheet approval.
 
-**Saved effects:** mapping negative decision + audit + eligible negative approved memory. The app has not deleted column E from the original workbook.
+### New timestamp, name or provider values
 
-If E came from an applied memory/AI negative suggestion instead, it starts as an unconfirmed draft. You explicitly approve/confirm that negative proposal before treating it as final.
+This is not the same file-cache identity. Review/confirm the new extraction. If its ordered header layout matches reviewed history, Tier 0 can help with meanings later. Header cache and mapping memory are separate.
 
-## 7.12 Inspect History
+### Saved interpretations disagree
 
-**You do:** open Mapping History; filter by filename; View timeline for A.
+Two usable confirmations of the identical file disagree about the header row. The backend requires fresh review instead of silently choosing a winner.
 
-```text
-Current decision:
-  PROVIDER_NPI → NPI / Approved / revision 2
+## Common branches
 
-Timeline:
-  revision 1: mapping created as Draft
-  revision 2: mapping approved
-```
-
-The details also show catalogue version and source extraction. The timeline describes changes; the main row describes the current decision.
-
-**Open current roster in workspace** returns to the current extraction. It does not restore an old event snapshot.
-
-## 7.13 Export and inspect the result
-
-**You do:** return to the sheet's mapping table and click Export JSON or Export CSV.
-
-Selected fields from an illustrative JSON mapping row:
-
-```json
-{
-  "raw_col": "NPI 1",
-  "normalized_header": "npi 1",
-  "standardized_col_id": "medicaid.v1.provider_npi",
-  "standardized_col_name": "PROVIDER_NPI",
-  "lob_target_id": "medicaid.v1.NPI",
-  "lob_target_name": "NPI",
-  "source_lob": "MEDICAID",
-  "output_schema_id": "MEDICAID_PROVIDER_DEMOGRAPHICS_V1",
-  "status": "approved",
-  "confidence": null
-}
-```
-
-Actual export also includes source IDs/position/tier/reasoning and, for V1, schema/output aliases/catalogue/provenance fields.
-
-E exports canonical name `NO_VALID_MAPPING`, NULL canonical/target IDs and No Mapping status.
-
-Filtering the table to NPI does not restrict this export: it includes all saved current-extraction decision rows. Unsaved edits are excluded.
-
-## 7.14 What this export has not done
-
-It has recorded header decisions. It has not generated a new provider dataset like:
-
-```text
-NPI,FirstName,ZipCode,MedicaidEffectiveDate
-0000001000,Example,00501,2025-01-02
-0000001001,Sample,00502,2025-02-03
-```
-
-That would require source-row reading under the saved mapping, value transformation, output assembly/validation and a final file writer. The normal app does not yet connect that full flow.
-
-## 7.15 Branch: there is no memory match, so use candidates
-
-Now imagine another file has `National Prov Identifier` and no applicable memory answer.
-
-**You do:** Retrieve semantic candidates.
-
-```text
-Illustrative candidate list:
-  #1 another identifier field
-  #2 PROVIDER_NPI
-  #3 ...
-```
-
-You can click PROVIDER_NPI yourself:
-
-```text
-Canonical = PROVIDER_NPI
-Target = NPI
-Status = Draft / unsaved
-On Save: tier = manual; semantic index/rank/score kept as evidence
-```
-
-This manual candidate choice needs no JEV/Qwen decision call.
-
-## 7.16 Branch: ask AI about those candidates
-
-**You do:** Get AI recommendation on the unresolved row.
-
-Two illustrative paths:
-
-```text
-Hosted mode enabled:
-  JEV clear probability/margin → JEV advice
-  JEV uncertain/fails → local Qwen advice
-
-Local-only mode:
-  JEV disabled → local Qwen advice
-```
-
-Suppose Qwen recommends PROVIDER_NPI:
-
-```text
-UI: star on PROVIDER_NPI + short summary
-SQL mapping_decisions: still no saved choice from this advice
-SQL staging: pending discovery may already be written
-```
-
-Click **Accept Qwen recommendation** → local draft canonical/default target. Review and Save. Unchanged accepted advice saves `tier_used=slm`, with signed/current evidence verified by the server.
-
-If you choose a different canonical, the final source becomes Manual; the original advice remains historical evidence where supplied. If Qwen says Needs Review or fails, choose manually from candidates/full selector.
-
-## 7.17 Branch: separately review the discovered knowledge
-
-**You do:** Settings → Tier 3 staging → inspect the new pending entry.
-
-```text
-Header: national prov identifier
-Proposed canonical: PROVIDER_NPI
-Target: NPI
-Scope/schema: from the source context
-Discovery: Qwen
-Review: pending
-```
-
-Approve entry only if that meaning is appropriate for its future reuse scope. Promotion writes a reviewed registry row plus audit atomically. Reject keeps the rejected staging record and creates no active registry answer.
-
-This approval is separate from approving the original mapping. Neither implies the other automatically.
-
-## 7.18 Branch: manually select an invalid target
-
-**You do:** choose PROVIDER_NPI, then choose DateOfBirth as its target.
-
-```text
-Browser can display your local selection
-Backend says: target is not allowed for this canonical
-```
-
-The early validator can reject the policy/save request with 422 instead of returning a structured Blocked outcome. Either way, it does not persist that invalid pair as an approved mapping. A visible dropdown option is not permission for every pairing.
-
-Correct the target to NPI or reselect the canonical to derive its default.
-
-## 7.19 Branch: duplicate canonical versus duplicate raw header
-
-These are different cases.
-
-### Different raw headers choose the same canonical
-
-```text
-NPI          → PROVIDER_NPI
-Provider NPI → PROVIDER_NPI
-```
-
-Policy flags duplicate canonical as review. A legitimate supported soft-rule override can include a reason; it does not supply missing calibration or turn a hard block into a pass.
-
-### Identical raw labels at two positions
-
-```text
-Address [A] → perhaps AddressLine1
-Address [B] → perhaps AddressLine2
-```
-
-The two rows have separate IDs. Tier 0 may reuse exact reviewed positions; broader memory tiers do not guess their distinct meanings. You may need to inspect samples and choose manually.
-
-## 7.20 Branch: a hard type conflict
-
-Suppose a source column's values infer boolean (`true/false`), but it is proposed as a date canonical.
-
-```text
-source type boolean → canonical type date
-Configured matrix says block
-             ↓
-Cannot approve until corrected
-```
-
-A raw model confidence of .99 cannot bypass it. Inspect whether the header row, source column or proposed canonical was wrong.
-
-## 7.21 Branch: edit an already reviewed mapping
-
-Suppose a human previously approved the wrong canonical and now corrects it.
-
-```text
-Old SQL: Approved / canonical X / revision 2
-Choose correct canonical Y
- → browser shows a new Draft choice
-Save
- → SQL Draft / canonical Y / revision 3
- → reviewed timestamp cleared
- → old active memory invalidated
-Review + Approve + Save
- → SQL Approved / Y / revision 4
- → new reviewed memory created
-```
-
-Trying to carry the old approval into the changed choice does not silently preserve it. The backend enforces reopening too.
-
-## 7.22 Branch: another browser saved first
-
-```text
-Browser A: loaded mapping revision 2
-Browser B: saved a change → SQL revision 3
-Browser A: tries to save expected revision 2
-                      ↓
-409 conflict
-```
-
-A's unsaved work remains visible for review. **Reload saved mappings** asks before replacing those browser edits. Reapply any still-valid correction against the new saved revision; do not repeatedly assume an old request can overwrite it.
-
-## 7.23 Branch: a Save click partly succeeded
-
-Suppose you stage a draft A and individual final decisions B/C in one UI action:
-
-```text
-PUT 1: draft A → committed
-PUT 2: reviewed B → committed
-PUT 3: reviewed C → error
-```
-
-The UI reports the error and keeps its prior baseline. That does not undo PUTs 1/2. Reload/inspect saved state before retrying; otherwise old expected revisions can now conflict.
-
-The per-request backend transaction is still atomic. The limitation is that the UI click can span several separately committed requests.
-
-## 7.24 Branch: choose a different header row later
-
-**You do:** change row 4 to row 5 and try Re-extract.
-
-The UI warns about unsaved edits and asks to create a new extraction when saved mappings exist.
-
-```text
-Old extraction/header IDs → superseded, retained
-Old mappings → still readable in History
-New extraction/header IDs → current workspace
-```
-
-Selecting row 5 in our example is probably wrong: it contains provider values, not column names. The app can help you inspect/choose, but it cannot replace that human verification. On parse/write failure, the prior saved extraction survives.
-
-## 7.25 Branch: change the catalogue
-
-**You do:** Canonical Columns → edit a definition → add a valid alias → Save canonical.
-
-```text
-Real change → new catalogue snapshot/version + audit
-                   ↓
-Previous semantic index becomes stale
-                   ↓
-Settings → Rebuild Index for current candidate search
-```
-
-Adding a catalogue alias improves catalogue search/embedding documents. It does not by itself promote a Tier 3 registry answer. Tier 3 knowledge uses its separate review path.
-
-V1 structural names/types/default pairs are frozen; changing them requires a new schema version rather than editing NPI into a category.
-
-## 7.26 Branch: future files use the reviewed work
-
-| New file situation | Likely narrowest applicable memory route |
+| Situation | What to do / expect |
 |---|---|
-| Same normalized ordered structure and reviewed position | Tier 0. |
-| Changed layout, same parsed context, same header | Tier 1. |
-| Other context, sufficiently similar structure, same header | Tier 2. |
-| Different structure, approved scoped alias exists | Tier 3. |
-| No applicable reviewed answer | Semantic/manual fallback. |
-| Trusted outcomes disagree | Conflict stop, not “ask AI to pick a winner.” |
+| Wrong header row | Re-extract H2 and Save Header again; old H1 history remains. |
+| JEV/Qwen unavailable | Choose active canonical/output pairs or NO_VALID_MAPPING manually, Save Draft and review. |
+| Repeated Address labels | Inspect positions/samples; exact Tier 0 layout may distinguish them, broader guessing is blocked. |
+| Duplicate canonical warning | Determine whether both source columns really should share one meaning; use only a supported override with a reason. |
+| Hard type/target block | Correct the source choice or proposed mapping; high model confidence cannot override it. |
+| Another browser saved first | Older edit version is rejected; reload saved state and review before reapplying changes. |
+| Catalogue changed during work | Current run/evidence can become stale; an explicit rerun may be needed before approval. Rebuild the semantic index for the current catalogue. |
+| New model discovery appears in Settings before approval | It is pending staging, not automatically trusted registry knowledge. |
 
-“Likely” depends on the actual active evidence. The algorithm checks all selected outcomes for agreement and the same schema partition. It does not choose a tier simply because the filename resembles an example.
+## Correct an approved answer
 
-## 7.27 End state: what exists where?
+```mermaid
+flowchart LR
+  M1["M1 approved<br/>report fixed"] --> Edit["Edit Mapping"]
+  Edit --> M2["M2 draft<br/>make correction and Save Draft"]
+  M2 --> Approve["Approve M2"]
+  M1 --> Old["Old M1 remains readable/exportable"]
+```
 
-| Place | What this example leaves there |
+Creating the M2 draft does not alone invalidate M1's reviewed memory. A successful later approval updates the official decisions/memory where the reviewed outcome changes. M1's historical snapshot stays fixed.
+
+Re-run Mapping is different from Edit Mapping: it creates a fresh classification run and may call providers again. A normal refresh reuses completed results.
+
+## Separately review future knowledge
+
+A pending discovery such as national prov identifier → PROVIDER_NPI can appear in Settings. Inspect its output schema and scope before approval.
+
+```text
+Approve source sheet = accept these four outcomes for this delivery.
+Approve Tier 3 entry = permit this meaning to help future matching in its scope.
+```
+
+Neither approval automatically implies the other. The current manual staging form lacks output-schema selection; NULL-scoped manual knowledge will not match V1, while AI-staged V1 entries carry schema context.
+
+## End state: what lives where?
+
+| Location | Example result |
 |---|---|
-| Local storage | Original workbook. |
-| source_files/source_sheets | File/sheet/context/schema/extraction metadata. |
-| source_headers | Raw/normalized positions and limited structural samples. |
-| mapping_decisions | Saved current choices/status/revision/provenance. |
-| audit_events | Recorded changes and supported override reasons. |
-| approved_mapping_memory | Reusable reviewed positive/negative decision revisions. |
-| Tier 3 staging/registry | Only discoveries/manual candidates and separately governed promotions. |
-| Export download | A mapping report, not transformed source rows. |
+| Local file storage | Original workbook. |
+| source_files/source_sheets | Upload, worksheet and context identities. |
+| source_headers/structure_fingerprints | H1 column facts and layout identity. |
+| sheet_workflows/header_confirmations | Current confirmed gate and fixed C1 copy. |
+| sheet_mapping_runs | M1 draft history/result and fixed approval; M2 if you created an edit. |
+| mapping_decisions | Official per-header reviewed outcomes. |
+| approved_mapping_memory | Usable reviewed positive/negative evidence. |
+| audit_events | Confirmation, draft, approval, correction, export and knowledge-review events. |
+| Tier 3 staging/registry | Discovered facts and only separately approved reusable entries. |
+| Export download | A mapping report for the selected approved revision. |
 
-If you can explain why each of those records is separate, you understand the core application flow.
+To trace these with actual read-only queries, use the main guide's [SQL walkthrough](../AGENT-MAPPER-EXPLAINED.md#9-a-complete-example-and-sql).
 
-[Back to the detailed guide index](README.md)
+[Back to guide index](README.md)
+
+## Inspect the AI evidence before approving
+
+Example: JEV matches A/B, but C is uncertain. Qwen times out on C. Wait for the run to finish, then open **JEV prompts & responses**: find A/B/C and the exact bounded questions. Open **QWEN prompts & responses**: find C's prompt and timeout marker. Download `.txt` or `.md` from the popup if needed. Choose C manually or explicitly retry it; approval stays blocked while C has no reviewed outcome. A different queued file keeps progressing.
+
+An approved-memory match has no fresh prompt. An older run may predate capture. Both cases are labelled rather than presenting a made-up historical request.

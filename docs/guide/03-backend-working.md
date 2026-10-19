@@ -1,530 +1,406 @@
-# 3. Backend working — requests, functions and saved data
+# Backend working: from a button to saved records
 
-[Guide index](README.md) · [Database and memory detail](06-terms-database-memory.md)
+[Guide index](README.md) · [Main guide](../AGENT-MAPPER-EXPLAINED.md) · [Every table and its UI use](06-terms-database-memory.md)
 
+Updated 18 October 2026. The current workflow saves drafts per sheet and approves the whole sheet together. Short IDs below explain relationships; real file/sheet/run IDs are UUIDs.
 
-## Find a topic
+## The backend's job
 
-- [3.1 What a backend request means](#31-what-a-backend-request-means)
-- [3.2 Startup and application structure](#32-startup-and-application-structure)
-- [3.3 Configuration and connections](#33-configuration-and-connections)
-- [3.4 Upload: bytes become a stored file plus SQL metadata](#34-upload-bytes-become-a-stored-file-plus-sql-metadata)
-- [3.5 Preview and header-row detection](#35-preview-and-header-row-detection)
-- [3.6 Extraction: what each function contributes](#36-extraction-what-each-function-contributes)
-- [3.7 Re-extraction preserves source history](#37-re-extraction-preserves-source-history)
-- [3.8 Load the mapping workspace](#38-load-the-mapping-workspace)
-- [3.9 Resolve memory and retrieve candidates](#39-resolve-memory-and-retrieve-candidates)
-- [3.10 Derive the target deterministically](#310-derive-the-target-deterministically)
-- [3.11 Save request: what the browser is allowed to submit](#311-save-request-what-the-browser-is-allowed-to-submit)
-- [3.12 Save processing, in order](#312-save-processing-in-order)
-- [3.13 Transactions: what rolls back together](#313-transactions-what-rolls-back-together)
-- [3.14 Revision conflict: two open browsers](#314-revision-conflict-two-open-browsers)
-- [3.15 Policy dry-run versus actual approval](#315-policy-dry-run-versus-actual-approval)
-- [3.16 Catalogue saves and versioning](#316-catalogue-saves-and-versioning)
-- [3.17 AI discovery and Tier 3 promotion writes](#317-ai-discovery-and-tier-3-promotion-writes)
-- [3.18 History and export reads](#318-history-and-export-reads)
-- [3.19 Complete API map](#319-complete-api-map)
-- [3.20 Errors: read the outcome correctly](#320-errors-read-the-outcome-correctly)
-- [3.21 Backend source map](#321-backend-source-map)
+The browser says what the person wants. The Python backend checks whether that action is valid, reads/writes SQL, and coordinates local files and models.
 
-## 3.1 What a backend request means
-
-The backend is the Python application that receives requests from the browser.
-
-```text
-UI action        HTTP request         FastAPI route        Python work
-Extract Headers → POST .../extract  → ingestion.extract → parse/check/save
+```mermaid
+flowchart LR
+  UI["Button or page"] --> Request["API request"]
+  Request --> Route["FastAPI route<br/>check request shape"]
+  Route --> Logic["Functions<br/>check current state and rules"]
+  Logic --> SQL["SQL reads/writes"]
+  Logic --> File["Local file or model work"]
+  SQL --> Answer["Response with saved facts or error"]
+  File --> Answer
+  Answer --> UI
 ```
 
-An **API endpoint** is an address plus an action. `GET` normally reads information; `POST` requests an operation; `PUT` saves a supplied update. Not every POST writes mapping data: memory resolution and policy evaluation are examples of read/dry-run operations.
-
-An **ID** identifies an exact record. Names are for people; IDs prevent duplicate names from pointing to the wrong record.
-
-In examples, `<file>`, `<sheet>` and `<header>` stand for real UUIDs. Short labels like `H-A` below are explanatory placeholders, not valid production UUID values.
-
-## 3.2 Startup and application structure
-
-[create_app](D:/Mapper/backend/app/main.py) assembles FastAPI and registers the routers.
-
-```text
-create_app
- ├── database settings / connection function
- ├── health + catalogue routes
- ├── ingestion + mapping routes
- ├── history + memory routes
- ├── semantic + reasoning routes
- ├── policy + output-schema routes
- └── upload-body limit + error handlers
-```
-
-Startup does not migrate, seed or reset the database. Those are explicit maintenance commands.
-
-The code follows functional design: small module-level functions pass explicit data to other functions. Model/database callables can be replaced in tests. There is no application `MemoryEngine` or `Repository` class that hides the whole workflow.
-
-### Example of the separation
-
-```text
-normalize_header(" NPI_1 ") → "npi 1"     pure text function
-save_mapping_decisions(...)              database-writing operation
-```
-
-The first can be tested without SQL. The second needs careful transaction and integration checks.
-
-## 3.3 Configuration and connections
-
-| Configuration group | Used for | Example |
+| HTTP word | Usually means | Example |
 |---|---|---|
-| DB settings | SQL Server, database, ODBC driver, timeout | `agent_parser` with Windows Authentication. |
-| Ingestion settings | Storage and parsing limits | 50 MiB upload default; 10,000 parsed rows. |
-| Semantic settings | Local embedding model/index identity | qwen3-embedding:0.6b, 1024 dimensions, Top-5. |
-| Reasoning settings | JEV and local Qwen routing | Probability .80; margin .10; local Qwen tag. |
-| Policy versions | Persisted rule matrix/calibration/threshold | 1% maximum false-mapping validation target. |
+| GET | Read information. | Load sheet cards. Current export GET routes also append export audit. |
+| POST | Ask for an operation. | Upload, confirm headers, start a run or approve. |
+| PUT | Save supplied changes. | Save a run draft. |
 
-Normal environment variables override file values. Reasoning also reads the configured secrets file, by default `backend/backend.env`. Keys stay in backend configuration and are excluded from public settings.
+The application uses functions rather than custom service/repository classes. Inputs and callables are passed explicitly, so tests can replace model responses without changing the real implementation.
 
-[open_connection](D:/Mapper/backend/app/db/connection.py) opens a pyodbc connection, yields it to the request, ends unfinished transactions on cleanup and closes it. ODBC pooling is disabled in this implementation. A typical request gets its own connection scope; it does not reuse one shared mutable application connection.
+## Startup and configuration
 
-## 3.4 Upload: bytes become a stored file plus SQL metadata
+`app.main.create_app` registers the source, sheet workflow, catalogue, history, memory, semantic, reasoning, policy and output-schema routes. Startup does not recreate the database or automatically run migration/seed/reset commands.
 
-Request:
+| Configuration | Source/purpose |
+|---|---|
+| Database | Backend environment; Windows Authentication to SQL Server. |
+| Parsing/storage | Upload directory, file/row/column/sample limits. |
+| Semantic search | Local model/revision, dimension, Top-K and timeout. |
+| JEV/Qwen | Enabled/local-only flags, key, routing thresholds and batch sizes. |
+| Policy | Versioned SQL rule/calibration configuration. |
+
+Normal environment variables override file configuration. Reasoning also reads the configured secrets file, normally `backend/backend.env`. Public settings exclude the JEV key.
+
+A database connection is opened for a defined request/work step. Unfinished transactions are rolled back during cleanup and the connection is closed. The implementation disables ODBC pooling to keep SQL Express connection/transaction ownership clear.
+
+## Upload: local bytes and SQL identities
 
 ```text
 POST /api/files
-multipart fields:
-  file = uploaded Excel/CSV bytes
+multipart:
   output_schema_id = MEDICAID_PROVIDER_DEMOGRAPHICS_V1
+  file = Excel/CSV bytes
 ```
 
-Flow:
-
-```text
-api.ingestion.upload
- → store_upload
-     validate original filename
-     generate internal filename
-     stream bytes with size limit
-     calculate file SHA-256
-     validate file content
-     list visible worksheets, or create CSV sheet entry
- → insert_source_file
-     store file/sheet rows
-     parse filename context
-     validate selected output schema/source LOB
- → return IDs and metadata
+```mermaid
+flowchart TD
+  Receive["Receive bounded upload"] --> Validate["Check name, type, size and actual contents"]
+  Validate --> Store["Store with generated internal filename;<br/>calculate whole-file hash"]
+  Store --> Discover["Discover visible worksheets / CSV sheet"]
+  Discover --> Insert["Insert source_files and source_sheets;<br/>parse filename context; check output LOB"]
+  Insert --> Reuse["Check matching active header confirmations"]
+  Reuse --> Finish["Commit upload metadata and any header reuse together"]
 ```
 
-### Example
+The original name is kept for display/context; it does not directly construct the storage path. A generated token is used inside the configured storage directory. Macros/encrypted/invalid workbook content and unsafe paths are rejected. Formulas are not executed.
 
-```text
-Original name: MEDICAID_TX_R1001_Aetna_20261020T090000.xlsx
-Stored token: <generated 32-hex ID>.xlsx
-Parsed context: MEDICAID / TX / R1001 / Aetna
-```
+If database persistence fails after storage succeeds, the route attempts to remove that unsuccessful stored upload. It does not call the upload a success merely because bytes reached disk.
 
-The original filename is not used to construct a storage path. Path separators/control characters are rejected; stored paths must stay inside configured storage.
+For a duplicate confirmed file, reuse writes fresh header IDs, fingerprint, workflow pointer, confirmation and audit in the upload transaction. It does not copy mapping decisions or approval. Matching requires same bytes/name/type/output/sheet identity and agreeing usable confirmations.
 
-XLSX validation checks ZIP content, expanded-size/member limits, encryption and macros. CSV validation checks UTF-8/control data and bounded parsing. An extension alone is not enough.
+## Preview, extraction and confirmation
 
-If the SQL insert fails after local storage succeeds, the route attempts to remove that unsuccessful stored upload. A successful upload already writes `source_files` and `source_sheets`; it does not wait for Mapping Save.
+Let `S = /api/files/{file}/sheets/{sheet}`.
 
-## 3.5 Preview and header-row detection
-
-```text
-GET /api/files/<file>/sheets/<sheet>/preview?row=3
-```
-
-The requested row is zero-based: `3` means row 4 in Excel/UI.
-
-```text
-Read bounded source rows
- → score candidate header rows
- → return suggestion + scores + bounded preview
-```
-
-The detector uses cell density, text ratio, uniqueness, short text and type differences from the following row. Its thresholds determine confident versus ambiguous, not business meaning.
-
-Example:
-
-```text
-Row 1: "Monthly submission"            mostly a title
-Row 4: "NPI 1", "Prov FName", "Zip"    possible header
-Row 5: "0000001000", "Example", "00501"
-```
-
-It may suggest row 4, but a person still confirms it. Preview does not persist source-header records.
-
-Default preview shows up to 3 rows before and 5 after the selected row, capped at 30 columns and 500 characters per cell. These are bounded source previews, not an entire file download.
-
-## 3.6 Extraction: what each function contributes
-
-```text
-POST .../extract
-{"header_row": 3}
-```
-
-| Function | Work | Example |
+| Operation | Processing | Persistent effect |
 |---|---|---|
-| `read_rows` | Opens correct stored format/sheet within limits. | Reads Providers sheet. |
-| `extract_headers` | Preserves physical positions and collects context. | A is NPI 1; B is Prov FName. |
-| `normalize_header` | Lowercase/punctuation/spacing cleanup. | `NPI_1` → `npi 1`. |
-| `infer_data_type` | Infers a primitive type from limited nonempty samples. | `00501` stays string; `42` can be integer. |
-| `replace_source_headers` | Saves a new active extraction revision. | Prior headers become superseded. |
-| `fingerprint_revision` | Stores deterministic structure signature. | Ordered normalized-header hash + multiset. |
+| `GET S/preview` | Read source rows; use current confirmed row if available, otherwise score likely rows. | No new extraction. |
+| `POST S/extract` | Build column records from selected row; infer limited sample types/neighbors. | New extraction, headers and layout signature. |
+| `POST S/workflow/confirm` | Check current extraction/row/type and expected state. | Fixed header snapshot, workflow pointer and audit. |
+| `POST S/workflow/reject` | Require a reason; reject this sheet. | Rejection state; confirmation gate cleared; audit. |
+| `POST S/workflow/reopen` | Require a reason; reopen this sheet. | Rejection cleared; confirmation must be valid again; audit. |
 
-Default samples: first 5 nonempty values per column, stored/displayed at at most 100 characters each. Default extraction reads at most 10,000 rows and 512 columns.
-
-### Example source-header record
+Example confirmation request:
 
 ```json
 {
-  "source_header_id": "<real generated UUID>",
-  "column_index": 0,
-  "column_letter": "A",
-  "raw_header": "NPI 1",
-  "normalized_header": "npi 1",
-  "inferred_data_type": "string",
-  "sample_values": ["0000001000"],
-  "neighbor_headers": {"left": null, "right": "Prov FName"}
+  "expected_revision": 1,
+  "state_version": 1,
+  "header_row": 3,
+  "sheet_type": "DEMOGRAPHICS"
 }
 ```
 
-The values are illustrative. Blank headers and duplicate text are retained as separate physical columns.
+This confirms visible row 4 of H1, provided the loaded state is still current. Optional sheet type is needed when multi-sheet type cannot be inferred. The backend, not the browser, decides whether the request matches current facts.
 
-### Format-specific behavior
+A re-extraction creates a new H number and header IDs. Old headers are marked inactive; old mappings/confirmations remain in history. A failure rolls back the new extraction. The older `discard_mappings` compatibility flag is confirmation of re-extraction, not a request to hard-delete history.
 
-- Excel uses read-only openpyxl; formulas remain text and are not evaluated; external links are not retained. A special bounded-width reader handles sheets without declared dimensions.
-- CSV first tokenizes a bounded prefix, preserving preambles/blank records/ragged widths, then uses Polars without treating the first row as dataframe headers.
-- Source stored values are read, not Excel display formatting. A numeric cell formatted to look like `00501` may already contain only the number 501.
-
-## 3.7 Re-extraction preserves source history
+## How page cards are assembled
 
 ```text
-Current sheet extraction revision 1
-       ↓ confirmed re-extraction
-Old headers: active=false; superseded timestamp
-New headers: extraction revision 2; active=true
-Sheet: current_extraction_revision=2
-New fingerprint + re-extraction audit
+source_files + source_sheets
+  + active source_headers and extraction revision
+  + sheet_workflows confirmed/rejected state
+  + header_confirmations reuse metadata
+  + latest sheet_mapping_runs and calculated metrics
+           ↓
+GET /api/sheet-cards → UI cards
 ```
 
-The write happens in a transaction. A parse/write failure leaves the old active extraction intact. Old mappings still refer to their old header IDs and remain readable in History.
+There is no separate card table. The same backend facts support Workspace progress and header history, while the UI shows only the controls relevant to each page.
 
-The legacy request flag `discard_mappings` acts as confirmation; it no longer means deleting the old mappings.
-
-## 3.8 Load the mapping workspace
+## Starting and resuming a mapping run
 
 ```text
-GET .../mapping → get_mapping_workspace
+POST S/workflow/runs
+{"expected_revision": 1}
 ```
 
-It combines:
+Default action is `ensure`: return the existing latest run for that confirmed extraction, or create one if none exists. It avoids a fresh run for every refresh.
+
+```mermaid
+flowchart TD
+  Ensure["Ensure run"] --> Gate["Require current confirmed headers"]
+  Gate --> Existing{"Run already exists?"}
+  Existing -->|Yes| Reuse["Return the existing run"]
+  Existing -->|No| Queue["Create queued M revision<br/>one pending JSON item per header"]
+  Queue --> Worker["Background task acquires shared inference-worker lock"]
+  Reuse -->|"unfinished work"| Worker
+  Worker --> Prepare["Read memory, source facts and compatible search index"]
+  Prepare --> Classify["Reuse memory; embed misses;<br/>JEV batches then selective Qwen batches"]
+  Classify --> Checkpoint["Save durable progress/results"]
+  Checkpoint --> Draft["Finished run is a draft, not approval"]
+```
+
+One inference worker spans app instances through a SQL session lock. There is a queue limit of 20 queued/running jobs. The saved business transactions do not remain open for the entire external/local model call.
+
+Requests record run configuration without keys. `rows_json` holds results per header; `config_json` holds configuration; `approved_snapshot_json` remains empty until approval.
+
+### Checkpoints around calls
 
 ```text
-current active source headers
-+ current saved decisions for those headers
-+ active schema-scoped canonical choices
-+ active schema-scoped targets
-+ default-target information
+1. Save which batch is starting and commit.
+2. Call provider outside the business transaction.
+3. Validate each header's result against its own candidates.
+4. Save results or completed JEV checkpoint and commit.
+5. Save a completed batch, then give the next waiting file a turn. Continue draining the queue without a browser refresh.
 ```
 
-Saved canonical/target display names can be read from the historical catalogue snapshot so old work does not silently adopt a renamed meaning.
+An unknown in-flight result after interruption is marked for review rather than silently repeated. Completed rows remain available. A saved JEV checkpoint can continue at Qwen without another JEV call.
 
-Example: the browser receives header A with a saved approved revision, while a new header B has no saved decision and displays Unmapped.
+Default maximums are 4 questions per JEV request and 3 unresolved headers per Qwen request. Local embeddings are also batched, while cosine Top-K is still calculated separately for each source header. The [AI guide](05-ai-usage.md) shows actual prompt/response shapes.
 
-## 3.9 Resolve memory and retrieve candidates
+Before accepting/staging model evidence, the backend rechecks relevant source, memory, catalogue/index freshness. During final approval it checks current evidence again. A long-running result is not permanent authority to save a stale mapping.
+
+## Draft request: what changes and what does not
 
 ```text
-POST .../memory/resolve
- → resolve_sheet
- → load active reviewed evidence
- → filter to the same output schema
- → resolve_memory_mapping (Tier 0 → 1 → 2 → 3)
+PUT /api/sheet-runs/{run}
 ```
 
-No suggestion is automatically written to `mapping_decisions`. Conflicts stop broader fallback. Pending staging is not read as Tier 3 knowledge.
-
-```text
-POST .../semantic/retrieve
- → prepare_retrieval (includes memory gates)
- → retrieve_prepared (local embeddings + cosine Top-K)
- → recheck index and extraction after inference
-```
-
-Model work is done without holding long business locks. Afterward the backend checks that catalogue/index/extraction have not changed. If they changed, old candidates are withdrawn rather than presented as current evidence.
-
-The [AI guide](05-ai-usage.md) explains the actual model payload and mathematics.
-
-## 3.10 Derive the target deterministically
-
-```text
-GET /api/canonical-columns/medicaid.v1.provider_npi/lob-default
- → resolve_default
-```
-
-Conceptual response:
+Illustrative request, with placeholder header ID:
 
 ```json
 {
-  "default_lob_target_id": "medicaid.v1.NPI",
-  "allowed_lob_target_ids": ["medicaid.v1.NPI"],
-  "lob_default_warning": null
-}
-```
-
-The default is a stored canonical field, not “the first target in a list.” `validate_lob_selection` accepts a different target only with explicit human-override intent and an allowed configured relationship.
-
-A missing/inactive/unallowed default gives a warning/error path. Generic catalogue editing can admit incomplete configuration; current mapping checks are the protection against approving unusable choices.
-
-## 3.11 Save request: what the browser is allowed to submit
-
-Illustrative request:
-
-```json
-{
-  "decisions": [{
-    "source_header_id": "<actual UUID from the workspace>",
+  "edit_version": 7,
+  "edits": [{
+    "source_header_id": "<actual source-header UUID>",
     "standardized_col_id": "medicaid.v1.provider_npi",
     "lob_target_id": "medicaid.v1.NPI",
-    "status": "approved",
-    "revision_number": 1
+    "no_mapping": false,
+    "rule_overrides": [],
+    "conflict_resolution": ""
   }]
 }
 ```
 
-Additional allowed intent fields include memory/semantic/AI acceptance, a signed recommendation token, explicit target override, expected policy version and supported rule overrides.
+The UI currently submits the row choices in its Save Draft request. Each entry must belong to this run's current sheet/extraction; duplicate header IDs and invalid relationships are refused. The API supports bounded edit lists up to 512 entries.
 
-The client may not provide arbitrary `tier_used`, confidence, reasoning, review timestamp or raw provenance. Typed request validation rejects unknown/system-owned fields.
-
-### Why intent is not proof
+A negative edit uses null canonical/target and `no_mapping=true`. This is distinct from leaving an undecided row with no canonical and no explicit negative decision.
 
 ```text
-Browser says accept_memory=true
- → server reruns memory resolution
- → verifies the proposed canonical AND target match current evidence
- → generates its own tier/reason/provenance
+Save Draft writes:
+  sheet_mapping_runs.rows_json / edit_version / status
+  mapping_draft_saved audit
+
+Save Draft does NOT write a reviewed mapping_decisions approval
+and does NOT create reviewed mapping memory merely because a draft was saved.
 ```
 
-Changing the flag alone cannot manufacture a trusted Tier 0 answer.
+Manual corrections change the final source to Manual and retain earlier advice in provenance. User input cannot supply arbitrary trusted confidence, tier or hidden model evidence as proof.
 
-## 3.12 Save processing, in order
+## Selective retry: preserve the rest of the draft
+
+`POST /api/sheet-runs/{run}/retry` receives:
+
+```json
+{"edit_version": 8, "header_ids": ["00000000-0000-0000-0000-000000000001"]}
+```
+
+The ID is a teaching placeholder. The real ID must belong to the current draft. The server checks the edit version, latest run, current confirmed headers and current catalogue. Duplicate/foreign IDs and positive settled rows are refused. An approved run must first create an editable revision.
 
 ```text
-api.mapping.process
-  verify any signed AI evidence
-  retrieve current semantic evidence when required
-          ↓
-save_mapping_decisions
-  acquire catalogue/memory/file coordination locks
-  load current workspace + source/schema
-  reject archived mapping saves/inactive schema
-  validate header ownership, IDs and target relationship
-  compare expected revision
-  build final status/provenance
-  evaluate current policy + validate approval
-  write decision + audit + memory changes
-  commit and return refreshed workspace
+M1: A correct; B no mapping; C manually corrected
+Retry B → M2: copy A/C unchanged; reset B only → normal batch worker
+M1 remains; M2.config_json.retry_header_ids identifies B
+M2.rows_json[B].retry_history keeps prior attempt evidence
 ```
 
-### Case A: new mapping
+No new SQL table is required. The retry appends `mapping_retry_requested` audit, uses the existing worker and rechecks memory/safety. A stale repeated request cannot create another revision or repeat paid work silently.
 
-No decision exists, so expected revision is 0. A new decision receives a stable mapping ID and initial revision 1.
+Both JEV and Qwen prompts now include at most three masked samples of 64 characters per header. See the [AI guide](05-ai-usage.md) for exact examples and the privacy limits. JEV state is capped at 8,000 serialized characters; groups shrink to fit. Response provenance retains validated probabilities/confidence and a numeric HTTP status when available, with no provider error body.
 
-### Case B: edit a reviewed mapping
+## Validation and whole-sheet approval
 
 ```text
-Old: Approved / PROVIDER_NPI
-New request changes critical choice
- → status becomes Draft
- → reviewed timestamp cleared
- → next revision saved
+GET /api/sheet-runs/{run}/validation
+POST /api/sheet-runs/{run}/approve
 ```
 
-### Case C: No Mapping
+Approval request:
 
-Canonical and target must both be NULL. A confirmed human No Mapping is final/reviewed and can create negative approved memory.
+```json
+{
+  "edit_version": 8,
+  "reviewer": "local_user",
+  "attested": true
+}
+```
 
-### Case D: unchanged save
+`attested=true` means the caller confirms human review. The current prototype's reviewer text is not a complete authenticated identity system.
 
-An unchanged decision does not need a fake new revision/audit event. Changes to meaningful provenance/overrides can still be governed changes even when IDs look unchanged.
+The backend checks:
 
-## 3.13 Transactions: what rolls back together
+1. This is the latest editable mapping revision with the expected edit version.
+2. Headers belong to the current confirmed extraction.
+3. Every current header appears exactly once with a complete positive or negative decision.
+4. Current catalogue/output/target relationships and rule checks permit approval.
+5. Required warning/conflict explanations are present.
+6. Model/memory evidence is current enough for its claimed source.
 
-A transaction is a group of writes that either commit together or roll back together.
+Then it saves the whole result:
+
+```mermaid
+flowchart TD
+  Checks["Approval checks pass"] --> Decisions["Create/update mapping_decisions"]
+  Decisions --> Memory["Synchronize approved_mapping_memory"]
+  Memory --> Snapshot["Write fixed approved snapshot and reviewer/time"]
+  Snapshot --> Audit["Append decision and sheet approval audit"]
+  Audit --> Commit["Commit all of this approval together"]
+  Checks -->|"invalid"| Stop["Refuse approval; preserve saved state"]
+```
+
+A failure within these writes rolls the approval back. Known SQL lock codes return a clear busy/conflict response; immutable approval code 51022 asks for Edit Mapping. Other database failures return 503 and keep the saved draft. Logs contain SQLSTATE and numeric native codes only. Native SQL error 2628 later identified an explanation-length mismatch: Qwen permits 500 characters but the old decision field held 200. Migration 013 widens reasoning_summary to nvarchar(1000), preserving full 500-character Unicode explanations without changing existing row values. The existing draft can be approved again after this migration; no model rerun or seed is required. Current whole-sheet approval does not use the old UI's several per-status Save requests.
+
+## Version conflicts and repeated requests
 
 ```text
-SAVE REQUEST
- ├── mapping_decisions write
- ├── audit_events append
- └── approved_mapping_memory synchronization
-          ↓ all succeeded
-        COMMIT
-
-Any step fails → ROLLBACK this request
+Browser A loads edit_version 7.
+Browser B saves a change → version 8.
+A sends version 7 → HTTP 409; B's work remains.
 ```
 
-Example: audit insertion fails after updating the decision. The transaction restores the prior decision; there is no silently unrecorded approved change.
+`edit_version`, sheet mapping revision M, header revision H, per-header decision revision and catalogue version are independent counters.
 
-Each request has an operation ID grouping its audit events. One bulk request shares it across changed rows.
+Repeated ensure reuses the existing job. An exact already-completed approval replay returns its saved result rather than deliberately duplicating approval. Stale/newer evidence still needs review.
 
-**Current UI limitation:** one Save click can send drafts in one request and individually reviewed rows in later requests. Earlier committed requests cannot be rolled back by failure of a later request. This is different from a transaction bug inside one backend request.
+Edit Mapping creates an M2 draft from approved M1 without rewriting M1. Re-run creates a new mapping revision and can invoke providers again. Database triggers protect already-approved run rows and confirmed header snapshots from normal updates/deletes.
 
-## 3.14 Revision conflict: two open browsers
+Creating M2 as a draft does not alone replace M1's official decision/memory view. A successful newer approval applies reviewed changes. Old immutable snapshots remain readable.
+
+## Catalogue and output targets
 
 ```text
-Browser A loads revision 2
-Browser B loads revision 2
-B saves a meaningful change → SQL revision 3
-A tries to save expected revision 2
-                     ↓
-HTTP 409 Conflict; newer revision is preserved
+Chosen canonical
+    ↓ canonical_columns.default_lob_target_id
+Default output target
+    ↓ canonical_lob_applicability
+Validate that the target is allowed and active in the right output schema
 ```
 
-The UI keeps A's local edits and offers reload. It must not quietly overwrite revision 3.
+The target is not the first arbitrary dropdown option. JEV/Qwen do not choose it. Allowed alternatives require a permitted configured relationship; V1 has one fixed default/allowed output per canonical.
 
-This prevents accidental stale edits even without a full multi-user authentication system. The prototype's actor can still be `local_user`; it is not proof of a named authenticated user.
+Catalogue saves/imports validate records, update definitions/aliases/allowed pairs, write a new snapshot/version for real changes and append audit. An import commits as one operation. A version change makes old search indexes stale until a compatible index is prepared.
 
-## 3.15 Policy dry-run versus actual approval
+The frozen 33-pair CSV prevents silently redefining V1 outputs under already-reviewed history.
+
+## AI discoveries and Tier 3 review
 
 ```text
-POST .../mapping/evaluate-policy
- → same authoritative proposal/evidence preparation
- → evaluate_record
- → return evaluations
- → rollback; no persistent mapping/audit/memory save
+Clear model map/no-mapping
+  → pending staging record (deduplicated for the same pending discovery)
+  → later human approval in Settings
+  → active registry entry in its schema/context scope
 ```
 
-Before actual final approval, the backend checks again. A browser's earlier green result is not a permanent permission.
+This write can happen before sheet approval. It is not new approved mapping memory and not direct registry promotion by the model. Rejecting discovery keeps the review record but creates no active registry answer.
 
-Example: target was active during dry-run, then deactivated before Save. The later request must obey current configuration.
+Current manual staging form omits output-schema selection. A NULL-schema record does not match V1. Seeded/AI-staged V1 knowledge carries schema context; do not describe the manual form as a complete schema-authoring tool.
 
-## 3.16 Catalogue saves and versioning
+## History and exports
 
-```text
-create/update/import
- → validate_record / parse_import
- → save_records
- → update definitions/aliases/allowed pairs
- → create_version from deterministic snapshot/hash
- → append configuration audit
- → commit
-```
+Current Mapping History lists run revisions from `sheet_mapping_runs`, with file/sheet names and metrics. Legacy decision/audit history uses `mapping_decisions` and `audit_events` and remains in the expandable section.
 
-The entire import is validated/committed as one operation. JSON can contain an array of canonical records or a `canonical_columns` array. CSV list fields use `|`.
+Header exports read the selected confirmation snapshot. Approved mapping exports read `approved_snapshot_json`. They do not rebuild an old report from today's edited catalogue or unsaved browser state. These GET export routes append export audit, so a download is not a zero-write operation even though it does not edit a mapping.
 
-No-op snapshots do not create another catalogue version. A new catalogue version triggers the old semantic index to become stale. Old mapping records retain their saved catalogue version.
+## Current API map
 
-`validate_frozen_mapping` checks the V1 names/types/default/allowed pairs against the authoritative CSV. Renaming V1 `NPI` to a category like `Demographics` is refused.
+All routes start with `/api`. `S` below means `/api/files/{file}/sheets/{sheet}`.
 
-## 3.17 AI discovery and Tier 3 promotion writes
-
-```text
-reason_header → valid clear advice
- → stage_discovery
- → pending row + audit committed before returning advice
-```
-
-Repeated identical pending discoveries update occurrence counts instead of creating unlimited copies. The identity includes header, scope/schema, positive/negative decision, canonical and final target.
-
-Separate promotion:
-
-```text
-review_staging(approve)
- → verify pending record + active allowed mapping + schema
- → insert registry entry
- → mark staging approved / reviewer / time
- → append audit
- → commit all together
-```
-
-Rejecting staging records the decision but does not create reusable registry knowledge.
-
-## 3.18 History and export reads
-
-History queries current saved decisions and links their audit events. It pages narrow IDs before loading larger JSON payloads to reduce SQL Express query-memory pressure.
-
-Filters apply to matching decisions. History export returns their audit events; the date filter is based on decision updated time, not a separate arbitrary event-date search.
-
-Mapping export calls `export_mapping_rows` and `render_mapping_export`. It reads saved current-extraction decisions in source order, includes V1 schema/provenance fields and omits source samples. JSON keeps null values; CSV uses empty cells and escapes formula-like leading text.
-
-## 3.19 Complete API map
-
-For sheet operations below, `S = /api/files/{file_id}/sheets/{sheet_id}`. Braces denote route parameters. This table groups endpoints by purpose, including public API-only reads.
-
-| Method | Address | Main work |
-|---|---|---|
-| GET | `/api/health` | Check SQL connection. |
-| GET | `/api/canonical-columns` | Active list or managed filters. |
-| POST | `/api/canonical-columns` | Create canonical. |
-| GET / PUT | `/api/canonical-columns/{identifier}` | Read/update one canonical. |
-| POST | `/api/canonical-columns/{identifier}/{action}` | Activate/deactivate. |
-| GET | `/api/canonical-columns/{identifier}/lob-default` | Derive default/allowed targets. |
-| GET / POST | `/api/lob-targets` | List/create targets. |
-| GET / PUT | `/api/lob-targets/{identifier}` | Read/update target. |
-| POST | `/api/lob-targets/{identifier}/{action}` | Activate/deactivate. |
-| GET | `/api/catalogue/version` | Current catalogue version. |
-| GET | `/api/catalogue/versions` | Version list. |
-| GET | `/api/catalogue/versions/{identifier}` | Snapshot detail. |
-| POST | `/api/catalogue/import` | Atomic canonical merge. |
-| GET | `/api/catalogue/export` | Editable canonical/target configuration download. |
-| GET / POST | `/api/files` | Recent current uploads / new upload. |
-| GET | `/api/files/{file_id}` | File with sheet metadata. |
-| GET | `S/preview` | Bounded rows + header suggestion. |
-| POST | `S/extract` | Persist current extraction revision. |
-| GET | `S/headers` | Active extracted headers. |
-| GET / PUT | `S/mapping` | Load workspace / save decisions. |
-| POST | `S/mapping/evaluate-policy` | Validate/evaluate without persistent save. |
-| GET | `S/mapping/export` | Saved mapping CSV/JSON. |
-| POST | `S/memory/resolve` | Tier 0–3 suggestions. |
-| GET | `/api/tier3/{kind}` | Staging/registry filtered page. |
-| POST | `/api/tier3/staging` | Manual pending candidate. |
-| POST | `/api/tier3/staging/{identifier}/{action}` | Approve/reject pending knowledge. |
-| POST | `/api/tier3/registry/{identifier}/{action}` | Activate/deactivate reusable entry. |
-| GET | `/api/semantic/status` | Index state + local embedding health. |
-| POST | `/api/semantic/rebuild` | Rebuild current vectors/index. |
-| POST | `S/semantic/retrieve` | Local semantic Top-K after memory gates. |
-| GET | `/api/reasoning/status` | Safe AI configuration; no paid probe. |
-| POST | `S/reason` | One-header bounded advice. |
-| GET | `/api/policy/status` | Current active policy visibility. |
-| GET | `/api/output-schemas` | Active schemas. |
-| GET | `/api/output-schemas/{identifier}` | Schema columns and rule descriptions. |
-| GET | `/api/mapping-history` | Filtered/paged saved decisions. |
-| GET | `/api/mapping-history/export` | Filtered audit export. |
-| GET | `/api/mapping-history/{identifier}` | Decision details. |
-| GET | `/api/mapping-history/{identifier}/events` | Revision timeline page. |
-| GET | `/api/audit-events` | Generic audit query; no direct normal screen control. |
-
-`action` values are constrained to the operation's activate/deactivate or approve/reject set. There is no normal hard-delete or restore-revision endpoint. The Phase 1 mock is a callable test/development boundary, not a registered inference endpoint.
-
-## 3.20 Errors: read the outcome correctly
-
-| Response | Example | Meaning |
-|---|---|---|
-| 201 | Successful upload or staging creation | A new record was created. |
-| 400-family validation, usually 422 | Invalid target pair; malformed input | Correct the request/choice. |
-| 404 | Wrong file/sheet/header ID | Requested record/context not found. |
-| 409 | Revision, evidence or confirmed-re-extraction conflict | Refresh/review current state. |
-| 413 | Upload too large | Size bound exceeded. |
-| 503 | SQL/storage unavailable | Operational dependency problem. |
-| 200 with unavailable/review status | Semantic/model failure handled safely | HTTP request succeeded, but no usable model answer. |
-
-Database driver details and provider exception payloads are sanitized; they are not intended to appear as secrets/full source rows in UI errors.
-
-## 3.21 Backend source map
-
-| Folder/file | Responsibility |
+| Method/path | Purpose |
 |---|---|
-| `api/` | HTTP request/response boundaries. |
-| `parsing/`, `extraction/`, `normalization/`, `inference/` | Source structure and primitive context. |
-| `db/` | SQL reads/writes, transactions, migrations, projections/history. |
-| `services/catalogue.py`, `services/audit.py`, `services/mapping_export.py` | Pure validation/snapshots/export helpers. |
-| `validation/` | Typed request contracts and mapping state rules. |
-| `memory/` | Fingerprints, context keys, deterministic tiers, maintenance command. |
-| `semantic/` | Documents, vectors, index/search/evaluation. |
-| `reasoning/` | JEV/Qwen boundaries, routing, signed evidence, staging/evaluation. |
-| `policy/` | Guardrails, calibration, versions, approval validation/evaluation. |
-| `output_schema/` | V1 catalogue/manifest and value helper. |
-| `certification/` | Synthetic demo reset/certification; not ordinary request startup. |
+| `GET /health` | SQL connection status. |
+| `GET /sheet-cards` | Paged output-filtered sheet progress cards. |
+| `GET /files`, `POST /files` | List stored files / upload a new file. |
+| `GET /files/{file}` | File and discovered sheets. |
+| `GET S/preview`, `GET S/headers` | Source preview / active extracted headers. |
+| `POST S/extract` | New extraction revision. |
+| `GET S/workflow` | Current sheet confirmation/rejection/mapping state. |
+| `POST S/workflow/confirm`, `/reject`, `/reopen` | Header workflow actions. |
+| `GET S/workflow/confirmations` | Saved confirmation metadata. |
+| `GET S/workflow/headers-export` | Confirmed header JSON/XLSX, with export audit. |
+| `POST S/workflow/runs` | Ensure/resume or explicitly create edit/rerun revision. |
+| `GET /sheet-runs`, `GET /sheet-runs/{run}` | Mapping revision history / saved run. |
+| `PUT /sheet-runs/{run}` | Save draft choices/reasons. |
+| `POST /sheet-runs/{run}/retry` | New revision; reset only requested unresolved/no-mapping rows. |
+| `GET /sheet-runs/{run}/validation` | Current rule results or frozen approved checks. |
+| `POST /sheet-runs/{run}/approve` | Whole-sheet human approval. |
+| `GET /sheet-runs/{run}/export` | Approved JSON/XLSX snapshot, with export audit. |
+| Catalogue routes | Manage canonical definitions, aliases, targets, imports and versions. |
+| `GET /output-schemas`, `GET /output-schemas/{id}` | Output choices/reference fields. |
+| `GET /semantic/status`, `POST /semantic/rebuild` | Search status/health and index build. |
+| `GET /reasoning/status`, `GET /policy/status` | Safe effective model/policy configuration. |
+| `GET /tier3/staging`, `GET /tier3/registry` | Knowledge review lists. |
+| Tier 3 staging/review/activation POST routes | Separate knowledge governance. |
+| `/mapping-history` and `/audit-events` reads | Older per-decision history and audit inspection. |
 
-Start with [api/mapping.py](D:/Mapper/backend/app/api/mapping.py) → [db/mapping_decisions.py](D:/Mapper/backend/app/db/mapping_decisions.py) to follow a real save. Follow [api/ingestion.py](D:/Mapper/backend/app/api/ingestion.py) for a file.
+### Older APIs still in the repository
 
-[Next: testing layers and examples](04-testing-framework.md)
+`S/mapping`, `S/memory/resolve`, `S/semantic/retrieve`, `S/reason`, `S/mapping/evaluate-policy`, and saved-decision CSV/JSON export remain for compatibility. `S/reason` handles one source header. Do not mistake this for the current sheet worker's batching, and do not use legacy writes to bypass whole-sheet approval on a managed run.
+
+Test-only policy-switch helpers are not registered by `app.main:create_app`.
+
+## Read errors as business outcomes
+
+| Result | Plain meaning |
+|---|---|
+| 201 | New record created, such as an upload. |
+| 422 | Input or relationship invalid; correct the request/choice. |
+| 404 | File/sheet/run not found in that scope. |
+| 409 | Current state/revision/evidence differs; reload and review. |
+| 413 | Upload exceeds size bound. |
+| 429 | Mapping queue full; resume/wait for pending jobs. |
+| 503 | Required storage/database operation unavailable. |
+| HTTP success with a model needs-review result | The request was handled, but the model did not settle the mapping. |
+
+Errors do not make model guesses into approvals. The manual dropdown remains the way to settle unresolved choices when the supporting services are unavailable.
+
+## Source map
+
+| Work | Code |
+|---|---|
+| Assemble backend | [main.py](../../backend/app/main.py) |
+| Upload/preview/extract | [api/ingestion.py](../../backend/app/api/ingestion.py) |
+| Current workflow APIs and reports | [api/sheet_workflow.py](../../backend/app/api/sheet_workflow.py) |
+| Header states and confirmations | [services/sheet_workflow.py](../../backend/app/services/sheet_workflow.py) |
+| Identical-file header reuse | [services/header_reuse.py](../../backend/app/services/header_reuse.py) |
+| Run/draft/approval operations | [services/bulk_mapping.py](../../backend/app/services/bulk_mapping.py) |
+| Batched worker | [services/batch_workflow.py](../../backend/app/services/batch_workflow.py) |
+| Prompts/requests/retries | [reasoning/batch.py](../../backend/app/reasoning/batch.py) |
+| Decision/memory transaction | [db/mapping_decisions.py](../../backend/app/db/mapping_decisions.py) and [db/memory.py](../../backend/app/db/memory.py) |
+
+[Next: testing framework](04-testing-framework.md)
+
+## When Qwen is slow: a total deadline and fair file turns
+
+The local timeout is a limit on the **whole Qwen batch**, not a fresh allowance for every token or invalid-answer retry. The default is 180 seconds. If an invalid answer needs one repair attempt, it uses the time left in that same allowance. A timeout is not automatically retried.
+
+```mermaid
+sequenceDiagram
+    participant Queue as Waiting files
+    participant Worker as One inference worker
+    participant Qwen as Local Qwen
+    Worker->>Qwen: File A: one unresolved batch
+    Note over Worker,Qwen: Whole-batch deadline, normally 180 seconds
+    Qwen--xWorker: No complete answer before deadline
+    Worker->>Queue: Save A as Needs review; close HTTP connection
+    Queue->>Worker: File B gets its next turn
+    Worker->>Qwen: File B: next batch
+    Qwen-->>Worker: Valid final JSON
+    Worker->>Queue: Save B; continue oldest waiting turn
+```
+
+**Example:** A has nine uncertain columns and B has one. After each provider batch A moves behind waiting files. A slow Qwen batch can occupy its turn until the deadline; it cannot hold the queue indefinitely. B advances without leaving its browser tab open. There is still one active inference worker, so simultaneous Qwen calls do not compete for local memory.
+
+The deadline includes the Qwen call, and the HTTP connection closes on cancellation. The app does not start a second inference thread and leave the first running. A timed-out column stays editable; use **Retry unresolved AI** or its row's **Retry AI** only when you want another attempt. Human approval remains required. After an application interruption, a request with an unknown outcome is not silently repeated.
+
+## Saved model call API
+
+`GET /api/sheet-runs/{run}/model-calls?provider=jev|qwen` reads actual captured calls after processing. `/model-calls/download?provider=qwen&format=txt|md` exports the same saved evidence. Running/queued runs return 409. Both reads use `Cache-Control: no-store` and never trigger inference. Completed capture rows are immutable; request IDs also let metrics count physical calls once even when several columns share a batch. A retry only inherits referenced calls from the same sheet and header revision.
+
+## How the UI explains approval blockers
+
+The editor reads `/api/sheet-runs/{run}/validation`. Each column has rule results. A `block` prevents approval. A `review` that requires a supported reason also prevents approval until its override is saved. Other informational `review` results remain visible in Details but do not disable human whole-sheet approval.
+
+The UI uses the same readiness calculation for the button, its reason box and the highlighted rows. Duplicate messages add the selected canonical name and the other source columns. Validation must cover the exact current header IDs and saved edit version. Editing does not quietly reuse older checks to enable approval. Retry validation only rereads the saved draft's checks; the backend still rechecks all rules when a person actually approves. No database change is needed for this explanation feature.

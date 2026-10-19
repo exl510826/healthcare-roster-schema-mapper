@@ -2,10 +2,11 @@ from collections.abc import Callable
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 
 from app.db.mapping_decisions import get_mapping_workspace, save_mapping_decisions
+from app.services.extraction_state import extraction_guard
 from app.services.mapping_export import export_mapping_rows, render_mapping_export
 from app.validation.mapping import SaveDecisions
 
@@ -15,21 +16,48 @@ def create_mapping_router(
 ) -> APIRouter:
     router = APIRouter(prefix="/api/files", tags=["Manual mapping"])
     route = "/{file_id}/sheets/{sheet_id}/mapping"
+    guard = extraction_guard(connection_factory)
 
     @router.get(route)
-    def workspace(file_id: UUID, sheet_id: UUID):
+    def workspace(file_id: UUID, sheet_id: UUID, context: dict = Depends(guard)):
         with connection_factory() as connection:
-            return get_mapping_workspace(connection, str(file_id), str(sheet_id))
+            return get_mapping_workspace(
+                connection, str(file_id), str(sheet_id), expected_revision=context["revision"]
+            )
 
     @router.put(route)
-    def save(file_id: UUID, sheet_id: UUID, request: SaveDecisions):
-        return process(file_id, sheet_id, request, False)
+    def save(
+        file_id: UUID,
+        sheet_id: UUID,
+        request: SaveDecisions,
+        expected_revision: int | None = Query(None, ge=1),
+        expected_header_row: int | None = Query(None, ge=0),
+    ):
+        return process(
+            file_id,
+            sheet_id,
+            request,
+            False,
+            guard(file_id, sheet_id, expected_revision, expected_header_row),
+        )
 
     @router.post(route + "/evaluate-policy")
-    def evaluate(file_id: UUID, sheet_id: UUID, request: SaveDecisions):
-        return process(file_id, sheet_id, request, True)
+    def evaluate(
+        file_id: UUID,
+        sheet_id: UUID,
+        request: SaveDecisions,
+        expected_revision: int | None = Query(None, ge=1),
+        expected_header_row: int | None = Query(None, ge=0),
+    ):
+        return process(
+            file_id,
+            sheet_id,
+            request,
+            True,
+            guard(file_id, sheet_id, expected_revision, expected_header_row),
+        )
 
-    def process(file_id, sheet_id, request, dry_run):
+    def process(file_id, sheet_id, request, dry_run, context):
         semantic_result = None
         evidence = {}
         from app.reasoning.provenance import verify_evidence
@@ -89,12 +117,20 @@ def create_mapping_router(
                 evidence,
                 dry_run=dry_run,
                 approval_mode=request.get("approval_mode"),
+                expected_revision=context["revision"],
             )
 
     @router.get(route + "/export")
-    def export(file_id: UUID, sheet_id: UUID, format: Literal["csv", "json"] = "csv"):
+    def export(
+        file_id: UUID,
+        sheet_id: UUID,
+        format: Literal["csv", "json"] = "csv",
+        context: dict = Depends(guard),
+    ):
         with connection_factory() as connection:
-            workspace = get_mapping_workspace(connection, str(file_id), str(sheet_id))
+            workspace = get_mapping_workspace(
+                connection, str(file_id), str(sheet_id), expected_revision=context["revision"]
+            )
         payload = render_mapping_export(export_mapping_rows(workspace), format)
         return Response(
             payload,

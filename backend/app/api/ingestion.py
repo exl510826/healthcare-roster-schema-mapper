@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 from typing_extensions import NotRequired, TypedDict
 
-from app.db.diagnostics import DATABASE_HELP, log_database_error
+from app.db.diagnostics import database_failure, log_database_error
 from app.db.source_files import get_source_file, insert_source_file, list_source_files
 from app.db.source_headers import get_source_headers, replace_source_headers
 from app.extraction.header_row import detect_header_row
@@ -23,6 +23,7 @@ ExtractRequest = TypedDict(
         "header_row": Annotated[int, Field(ge=0, strict=True)],
         "discard_mappings": NotRequired[Annotated[bool, Field(strict=True)]],
         "confirm_reextraction": NotRequired[Annotated[bool, Field(strict=True)]],
+        "expected_revision": NotRequired[Annotated[int, Field(ge=0, strict=True)]],
     },
 )
 logger = logging.getLogger(__name__)
@@ -66,9 +67,13 @@ def create_ingestion_router(connection_factory: Callable, settings: IngestionSet
             file.file.close()
 
     @router.get("")
-    def stored_files():
+    def stored_files(
+        output_schema_id: str | None = None,
+        offset: int = Query(0, ge=0),
+        limit: int = Query(50, ge=1, le=100),
+    ):
         with connection_factory() as connection:
-            return list_source_files(connection)
+            return list_source_files(connection, output_schema_id, offset, limit)
 
     @router.get("/{file_id}")
     def file_details(file_id: UUID):
@@ -85,7 +90,22 @@ def create_ingestion_router(connection_factory: Callable, settings: IngestionSet
             file, sheet = file_and_sheet(connection, str(file_id), str(sheet_id))
         limit = min(settings["max_rows"], max(settings["scan_rows"] + 5, (row or 0) + 6))
         rows, truncated = read_rows(file, sheet, settings, limit)
-        detection = detect_header_row(rows, settings["scan_rows"])
+        from app.services.sheet_workflow import state_for
+
+        with connection_factory() as connection:
+            saved = state_for(connection, str(sheet_id))
+        if (
+            saved["confirmed_revision"] == sheet["current_extraction_revision"]
+            and not saved["rejected"]
+        ):
+            detection = {
+                "suggested_header_row": sheet["selected_header_row"],
+                "detection_status": "confident",
+                "candidate_scores": [],
+                "suggestion_source": "confirmed_header",
+            }
+        else:
+            detection = detect_header_row(rows, settings["scan_rows"])
         center = row if row is not None else detection["suggested_header_row"] or 0
         return {
             **detection,
@@ -124,10 +144,12 @@ def create_ingestion_router(connection_factory: Callable, settings: IngestionSet
                 headers,
                 discard_mappings=request.get("confirm_reextraction", False)
                 or request.get("discard_mappings", False),
+                expected_revision=request.get("expected_revision"),
             )
             return {
                 "header_row": request["header_row"],
                 "headers": persisted,
+                "extraction": get_source_file(connection, str(file_id))["extraction"],
                 "sampling_truncated": truncated,
                 "sampling_notice": (
                     f"Samples come from the first {settings['max_rows']} rows at most."
@@ -147,7 +169,8 @@ def install_ingestion_errors(app) -> None:
     @app.exception_handler(pyodbc.Error)
     async def database_error(_request, error):
         log_database_error(error)
-        return JSONResponse(status_code=503, content={"detail": DATABASE_HELP})
+        status, detail = database_failure(error)
+        return JSONResponse(status_code=status, content={"detail": detail})
 
     @app.exception_handler(ValueError)
     async def invalid_file(_request, error):

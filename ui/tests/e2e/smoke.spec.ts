@@ -37,7 +37,7 @@ test('local SQL-backed foundation works in a real browser', async ({ page, reque
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('link', { name: 'Mapping Workspace', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Start with a roster file' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Uploaded Files', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('mobile-workspace.png'), fullPage: true });
 });

@@ -30,9 +30,14 @@ def load_reasoning_settings(environment=None):
         "num_ctx": int(values.get("SLM_CONTEXT_LENGTH", "4096")),
         "num_predict": int(values.get("SLM_MAX_TOKENS", "2048")),
         "keep_alive": int(values.get("SLM_KEEP_ALIVE_SECONDS", "0")),
+        "batch_enabled": str(values.get("MAPPING_BATCH_ENABLED", "true")).lower() == "true",
+        "jev_batch_size": int(values.get("JEV_BATCH_SIZE", "4")),
+        "qwen_batch_size": int(values.get("QWEN_BATCH_SIZE", "3")),
     }
     if result["local_only"]:
         result["jev_enabled"] = False
+    if not 1 <= result["jev_batch_size"] <= 8 or not 1 <= result["qwen_batch_size"] <= 5:
+        raise ValueError("JEV_BATCH_SIZE must be 1..8 and QWEN_BATCH_SIZE must be 1..5.")
     if result["jev_base_url"] != "https://jevmodel.org":
         raise ValueError("JEV_BASE_URL must be the approved HTTPS JEV endpoint.")
     if not 0 <= result["threshold"] <= 1 or not 0 <= result["margin"] <= 1:

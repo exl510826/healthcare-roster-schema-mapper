@@ -2,14 +2,56 @@ def row_dict(cursor, row) -> dict:
     return dict(zip([column[0] for column in cursor.description], row, strict=True))
 
 
-def list_source_files(connection) -> list[dict]:
-    cursor = connection.execute("""
-        SELECT TOP (50) source_file_id, original_filename, file_type, status, created_at
-        FROM agent_mapper.source_files WHERE archived=0 ORDER BY created_at DESC, source_file_id
-    """)
+def list_source_files(connection, output_schema_id=None, offset=0, limit=50) -> list[dict]:
+    cursor = connection.execute(
+        """
+        SELECT source_file_id, original_filename, file_type, status, created_at,
+            output_schema_id,lob AS source_lob
+        FROM agent_mapper.source_files WHERE archived=0
+        AND (? IS NULL OR COALESCE(output_schema_id,'')=?)
+        ORDER BY created_at DESC, source_file_id OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+    """,
+        output_schema_id,
+        output_schema_id,
+        offset,
+        limit,
+    )
+    fields = [column[0] for column in cursor.description]
+    files = [
+        {**dict(zip(fields, row, strict=True)), "source_file_id": str(row[0]).lower()}
+        for row in cursor.fetchall()
+    ]
+    if files:
+        sheets = extraction_sheets(connection, [file["source_file_id"] for file in files])
+        from app.services.extraction_state import project_extraction
+
+        for file in files:
+            file["extraction"] = project_extraction(
+                file, [s for s in sheets if s["source_file_id"] == file["source_file_id"]]
+            )
+    return files
+
+
+def extraction_sheets(connection, identifiers):
+    placeholders = ",".join("?" for _ in identifiers)
+    cursor = connection.execute(
+        "SELECT s.*,h.header_count,h.min_header_revision,h.max_header_revision,"
+        "h.named_header_count FROM agent_mapper.source_sheets s OUTER APPLY "
+        "(SELECT COUNT(*) AS header_count,MIN(extraction_revision) AS min_header_revision,"
+        "MAX(extraction_revision) AS max_header_revision,"
+        "SUM(CASE WHEN LEN(LTRIM(RTRIM(raw_header)))>0 THEN 1 ELSE 0 END) "
+        "AS named_header_count FROM agent_mapper.source_headers "
+        "WHERE source_sheet_id=s.source_sheet_id AND active=1) h "
+        f"WHERE s.source_file_id IN ({placeholders}) ORDER BY s.sheet_index",
+        *identifiers,
+    )
     fields = [column[0] for column in cursor.description]
     return [
-        {**dict(zip(fields, row, strict=True)), "source_file_id": str(row[0]).lower()}
+        {
+            **dict(zip(fields, row, strict=True)),
+            "source_sheet_id": str(row[0]).lower(),
+            "source_file_id": str(row[1]).lower(),
+        }
         for row in cursor.fetchall()
     ]
 
@@ -32,19 +74,10 @@ def get_source_file(connection, file_id: str) -> dict | None:
         ).fetchone()
         result["output_schema_version"] = row[0] if row else None
         result["output_schema_name"] = row[1] if row else None
-    cursor = connection.execute(
-        "SELECT * FROM agent_mapper.source_sheets WHERE source_file_id = ? ORDER BY sheet_index",
-        file_id,
-    )
-    fields = [column[0] for column in cursor.description]
-    result["sheets"] = [
-        {
-            **dict(zip(fields, row, strict=True)),
-            "source_sheet_id": str(row[0]).lower(),
-            "source_file_id": file_id,
-        }
-        for row in cursor.fetchall()
-    ]
+    result["sheets"] = extraction_sheets(connection, [file_id])
+    from app.services.extraction_state import project_extraction
+
+    result["extraction"] = project_extraction(result, result["sheets"])
     return result
 
 
@@ -126,6 +159,9 @@ def insert_source_file(connection, metadata: dict) -> dict:
                 sheet["sheet_name"],
                 sheet["sheet_index"],
             )
+        from app.services.header_reuse import reuse_confirmed_headers
+
+        reuse_confirmed_headers(connection, metadata["source_file_id"])
         result = get_source_file(connection, metadata["source_file_id"])
         connection.commit()
         return result

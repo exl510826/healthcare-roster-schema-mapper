@@ -1,316 +1,252 @@
-# 1. Overall architecture
+# Overall architecture: how the parts fit together
 
-[Guide index](README.md) · [Complete example](07-worked-example.md)
+[Guide index](README.md) · [Main guide](../AGENT-MAPPER-EXPLAINED.md)
 
+Updated 18 October 2026. Start here for the product, its pages, the backend and the way reviewed work becomes reusable. All examples are fictional.
 
-## Find a topic
+## The product and its parts
 
-- [1.1 The business problem, before discussing technology](#11-the-business-problem-before-discussing-technology)
-- [1.2 The application has four physical parts](#12-the-application-has-four-physical-parts)
-- [1.3 What runs on which address?](#13-what-runs-on-which-address)
-- [1.4 From file to mapping: the complete flow](#14-from-file-to-mapping-the-complete-flow)
-- [1.5 Three ways to propose the same mapping](#15-three-ways-to-propose-the-same-mapping)
-- [1.6 Why memory comes before AI](#16-why-memory-comes-before-ai)
-- [1.7 What the three model-related pieces do](#17-what-the-three-model-related-pieces-do)
-- [1.8 A rule check is different from an AI recommendation](#18-a-rule-check-is-different-from-an-ai-recommendation)
-- [1.9 Saved state, browser state and history](#19-saved-state-browser-state-and-history)
-- [1.10 Two separate kinds of human approval](#110-two-separate-kinds-of-human-approval)
-- [1.11 What the ten phases contributed](#111-what-the-ten-phases-contributed)
-- [1.12 Current product boundary](#112-current-product-boundary)
-- [1.13 Where these parts live in code](#113-where-these-parts-live-in-code)
+### What the application gives you
 
-## 1.1 The business problem, before discussing technology
+Agent-Mapper answers: **“What does each incoming column mean, and which output field should it use?”**
 
-Suppose three provider files contain the same kind of information under different column names:
-
-| File | Incoming column | Actual meaning |
+| Incoming column | Internal meaning | Output field |
 |---|---|---|
-| A | `NPI` | Provider national identifier |
-| B | `NPI 1` | Provider national identifier |
-| C | `Rendering NPI` | Provider national identifier |
+| Rendering NPI | PROVIDER_NPI | NPI |
+| Given Name | PROVIDER_FIRST_NAME | FirstName |
+| Family Name | PROVIDER_LAST_NAME | LastName |
+| Vendor Note | NO_VALID_MAPPING | No output field |
 
-You do not want three separate internal meanings merely because the spelling differs.
+You review the answers and approve the whole sheet. The app saves the approved mapping, its history, and knowledge that may help with later files.
 
-```text
-NPI ────────────┐
-NPI 1 ──────────┼──→ PROVIDER_NPI ──→ NPI
-Rendering NPI ──┘       internal        output
+**The download is a mapping report.** It describes column connections. It does not yet rearrange and transform every provider row into a new business roster. Value-cleaning rules exist as configuration/helpers, but the full transformed-roster download is not connected to the normal UI.
+
+```mermaid
+flowchart LR
+  Raw["Rendering NPI<br/>sender's label"] --> Meaning["PROVIDER_NPI<br/>business meaning"]
+  Meaning --> Output["NPI<br/>configured output field"]
+  Note["Vendor Note"] --> None["NO_VALID_MAPPING<br/>explicitly leave it unmapped"]
 ```
 
-Agent-Mapper helps an operator establish, review and save this connection.
+### Five names to keep separate
 
-The middle name is a **canonical**: a stable internal field definition. The final name comes from the chosen **output schema**: the list of columns expected by a business output.
-
-### A second example
-
-```text
-FName / Prov FName / Given Name
-               ↓
-       PROVIDER_FIRST_NAME
-               ↓
-           FirstName
-```
-
-The app must also handle `Vendor_Comments`, which may have no place in the output. It supports an explicit **NO_VALID_MAPPING** answer instead of forcing a wrong field.
-
-## 1.2 The application has four physical parts
-
-```text
-YOUR BROWSER
-  React UI: buttons, selectors, tables, local unsaved edits
-         │ HTTP requests through /api
-         ▼
-PYTHON BACKEND
-  FastAPI: receives requests, parses files, checks choices,
-  runs memory/model operations, saves governed decisions
-         │                        │
-         ▼                        ▼
-SQL SERVER                  LOCAL FILE STORAGE
-  definitions                 original uploaded Excel/CSV
-  saved decisions             reopened for preview/extraction
-  history
-  approved memory
-  model search vectors
-```
-
-| Part | Why it exists | What it does not replace |
+| Name | Example | Plain meaning |
 |---|---|---|
-| UI | Lets a person inspect and review work. | Backend validation. A disabled button is not the final protection. |
-| Backend | Applies the actual rules and coordinates work. | Human approval of uncertain meaning. |
-| SQL Server | Keeps durable records and relationships. | The original uploaded file. |
-| File storage | Keeps source workbooks/CSVs locally. | Saved decisions and audit history. |
+| Raw header | `Rendering NPI` | The original column label, kept unchanged. |
+| Normalized header | `rendering npi` | A cleaned spelling used for comparisons. |
+| Canonical / Standardized Col | `PROVIDER_NPI` | The stable definition of the information. |
+| LOB Target | `NPI` | The exact output column name. The UI keeps this older technical label. |
+| Source LOB | `MEDICAID` | The business context of the incoming file. |
 
-**Example:** selecting `PROVIDER_NPI` changes browser state first. The backend and SQL Server receive that mapping only when a save request is sent.
+`Provider Identifier` is a category. It is not an output column. `MEDICAID` is the source business. It is not the NPI output field either.
 
-## 1.3 What runs on which address?
+An **output schema** is the named set of expected output fields. The current V1 schema is `MEDICAID_PROVIDER_DEMOGRAPHICS_V1`, with 33 fixed canonical/output pairs.
 
-```text
-http://127.0.0.1:5173  → UI development server
-           /api/...   → Vite forwards the request
-http://127.0.0.1:8000  → FastAPI backend
-http://localhost:11434 → local Ollama model service
-ASHWATHAMA\SQLEXPRESS → SQL Server / agent_parser database
-```
-
-`127.0.0.1` and `localhost` mean this machine. Ollama is needed for local model work, not for choosing a canonical manually.
-
-The launcher starts UI/backend processes. It does not recreate the database or apply migrations automatically.
-
-## 1.4 From file to mapping: the complete flow
+The model recommends the meaning. The catalogue supplies the output field:
 
 ```text
-1. Upload Excel/CSV + choose output schema
-                  ↓
-2. Inspect worksheet and select the real header row
-                  ↓
-3. Extract raw names, positions, limited samples, types and neighbors
-                  ↓
-4. Open mapping table
-                  ↓
-5. Choose how to obtain a proposal
-   ├── choose a canonical manually
-   ├── Resolve memory → Apply matched suggestions
-   └── Retrieve semantic candidates → optionally Get AI recommendation
-                  ↓
-6. Backend configuration derives the default output target
-                  ↓
-7. Rules evaluate the proposal; show review/block evidence
-                  ↓
-8. Human Approve / Reject / No Mapping
-                  ↓
-9. Save mapping + revision + audit + approved-memory changes
-                  ↓
-10. Reopen / inspect History / export saved mappings
+Model recommends PROVIDER_NPI
+                ↓ look up the configured default
+Backend fills NPI
 ```
 
-The numbered sequence is a user journey. It is **not one automatic job** started by uploading a file. Several steps require separate clicks.
+### Where the parts run
 
-## 1.5 Three ways to propose the same mapping
-
-### Manual choice
-
-```text
-You recognize NPI 1
- → search PROVIDER_NPI in the dropdown
- → select it
- → backend supplies target NPI
+```mermaid
+flowchart TB
+  Person["You"] --> UI["React + Bootstrap UI<br/>localhost:5173"]
+  UI --> API["Python FastAPI backend<br/>localhost:8000"]
+  API --> DB["SQL Server<br/>agent_parser database"]
+  API --> Files["Local uploaded Excel/CSV files"]
+  API --> Embed["Local embedding model<br/>qwen3-embedding:0.6b"]
+  API --> Qwen["Local decision model<br/>qwen3:8b"]
+  API --> JEV["Hosted JEV API<br/>when enabled and needed"]
 ```
 
-No embedding or decision model is required.
-
-### Approved memory
-
-```text
-An earlier human approved an applicable answer
- → Resolve memory finds it
- → Apply copies it into an undecided row
- → you review it
-```
-
-Memory is deterministic: fixed code compares stored facts. It is not a model guessing again.
-
-### Semantic search and optional AI advice
-
-```text
-No trusted memory answer
- → local semantic search offers candidate meanings
- → you choose a candidate yourself
-                 OR
- → ask JEV/local Qwen for bounded advice
- → review that advice
-```
-
-All three paths converge on the same canonical/target validation and human-governed save process.
-
-## 1.6 Why memory comes before AI
-
-Imagine an approved roster with 28 well-understood columns. Next month's file uses the same structure.
-
-```text
-Reuse 28 reviewed answers
-          ↓
-No reason to ask a model 28 times for the same meanings
-```
-
-The memory sequence is:
-
-| Tier | Looks for | Example |
+| Part | Job | Example |
 |---|---|---|
-| 0 | Exact ordered structure and column position | Same header layout as an approved file. |
-| 1 | Same roster context and same normalized header | Same LOB/state/roster/provider; columns reordered. |
-| 2 | Similar structure and same normalized header | Another roster with 28 shared headers out of 29. |
-| 3 | Human-reviewed registry knowledge | Reviewed `Npi Type 1` alias. |
+| Browser | Shows pages, choices and unsaved edits. | You change a dropdown. |
+| Backend | Parses files, checks rules, calls models and saves results. | It refuses an invalid canonical/target pair. |
+| SQL Server | Keeps definitions, progress, decisions, history, memory and vectors. | A draft survives reopening. |
+| Local storage | Keeps the original uploaded file. | Preview reads the workbook again. |
+| Ollama | Runs the two local models, normally on port 11434. | Converts a new header into a search vector. |
+| JEV | Chooses among supplied candidate meanings. | Returns a choice or asks for review. |
 
-A match ends the memory search for that row. A conflict also ends it, but requires correction/review instead of selecting an answer.
+The browser never connects directly to SQL or receives the JEV key. The backend does that work. Starting the app does not automatically reset, seed or migrate the database.
 
-Detailed hit/miss/conflict examples are in [Memory](06-terms-database-memory.md#64-memory-is-a-search-for-reviewed-evidence).
+### The current journey
 
-## 1.7 What the three model-related pieces do
-
-| Piece | Question it answers | Result |
-|---|---|---|
-| Embedding search | Which canonical fields might mean something similar? | Ranked candidate list. |
-| JEV | Which supplied option fits best, or should we abstain? | Bounded recommendation. |
-| Local Qwen | Can local reasoning resolve an uncertain/unavailable JEV case? | Bounded recommendation or review. |
-
-None chooses an arbitrary output target. For V1:
-
-```text
-Chosen canonical PROVIDER_NPI
-          ↓ catalogue configuration
-Target NPI
+```mermaid
+flowchart TD
+  Upload["Header Detection History<br/>choose output and upload"] --> Cache{"Matching confirmed headers?"}
+  Cache -->|Yes| Reuse["Reuse saved header interpretation"]
+  Cache -->|No| Detect["Preview → Extract Headers → Save Header"]
+  Detect --> Start["Workspace or Mapping History<br/>Start Mapping"]
+  Reuse --> Start
+  Start --> Memory["Check reviewed memory: tiers 0–3"]
+  Memory -->|Matched| Draft["Saved mapping draft"]
+  Memory -->|Conflict or unsafe header| Manual["Human resolves the row"]
+  Memory -->|No answer| Search["Local Top-K search"]
+  Search --> JEV["JEV batches"]
+  JEV -->|Clear answer| Draft
+  JEV -->|Uncertain or unavailable| Qwen["Qwen batches for unresolved columns"]
+  Qwen --> Draft
+  Manual --> Draft
+  Draft --> Review["Review all rows → Save Draft"]
+  Review --> Approve["Approve File Mapping"]
+  Approve --> History["Fixed approved snapshot<br/>Mapping History and exports"]
+  Approve --> Learned["Reviewed memory for later files"]
 ```
 
-## 1.8 A rule check is different from an AI recommendation
+Uploading starts header work. **Entering a confirmed sheet's mapping editor for the first time starts its saved mapping job.** Opening it again reuses that job. A deliberate Re-run Mapping can call providers again.
+
+## The navigation order and each page's job
+
+| Page | Use it for | Example |
+|---|---|---|
+| **Mapping Workspace** | Watch progress across sheets: headers, mapping, review and approval. | “Headers saved; 16/16 processed; mapping ready for review.” |
+| **Header Detection History** | Upload files, inspect/reject/reopen sheets, confirm headers and download header reports. | “The real header is row 4.” |
+| **Mapping History** | Start or resume mapping, review mapping revisions, inspect metrics and download approved mapping reports. | “Continue M1” or “View approved M2.” |
+| **Canonical Columns** | Manage the field dictionary, allowed output relationships, aliases and catalogue history. | “NPI 1 is another spelling of PROVIDER_NPI.” |
+| **Settings** | Inspect output definitions, model/policy settings and review Tier 3 knowledge. | “Approve this discovery for future reuse.” |
+
+Workspace is the overview. Header work and mapping work have separate pages and separate saved states. There is no Manual Mapping button beside Save Header.
+
+## How a page gets its information
+
+```mermaid
+sequenceDiagram
+  participant You
+  participant UI as UI page
+  participant API as Backend API
+  participant SQL as SQL tables
+  You->>UI: Open Mapping Workspace
+  UI->>API: GET /api/sheet-cards
+  API->>SQL: Read files, sheets, confirmations and latest runs
+  SQL-->>API: Stored facts
+  API->>API: Calculate each sheet's visible status and metrics
+  API-->>UI: Sheet cards
+  UI-->>You: Show completed and pending stages
+```
+
+A **card is not a database table**. It is a view assembled from several tables. For example, “Headers Saved” is calculated from the current extraction, confirmation and rejection state. It is not copied from the original filename or guessed by the browser.
+
+## The main file-to-decision hierarchy
+
+```mermaid
+flowchart TD
+  F["source_files<br/>one upload"] --> S["source_sheets<br/>one row per worksheet"]
+  S --> H["source_headers<br/>one row per physical column and extraction"]
+  S --> W["sheet_workflows<br/>current confirmation/rejection state"]
+  S --> HC["header_confirmations<br/>fixed saved header snapshots"]
+  S --> R["sheet_mapping_runs<br/>M1, M2, ...; draft rows and approved snapshots"]
+  S --> FP["structure_fingerprints<br/>header-layout signatures"]
+  H --> D["mapping_decisions<br/>reviewed outcome for a header"]
+  D --> M["approved_mapping_memory<br/>usable reviewed evidence"]
+  FP --> M
+  R -.->|"approval writes decisions through backend"| D
+  R -.->|"row IDs inside rows_json"| H
+  D -.-> A["audit_events<br/>history of changes"]
+  W -.-> A
+  R -.-> A
+```
+
+Solid arrows in this diagram follow stored parent/child references. Dashed arrows show application flow or IDs inside JSON. **There is no direct `run_id` foreign key in `mapping_decisions`.** The backend connects a run to decisions through its sheet, extraction, header IDs and approved snapshot.
 
 Example:
 
 ```text
-Model says PROVIDER_NPI, confidence .99
-User-selected target is DateOfBirth
-                 ↓
-Backend rejects the invalid canonical/target pair
+File F1
+  Sheet S1: Provider_Demographics
+    Extraction H1
+      column A = header HA1
+      column B = header HB1
+    Confirmation C1 confirms H1
+    Mapping M1 contains draft choices for HA1/HB1
+    Approve M1 → decisions DA1/DB1 + fixed M1 snapshot + reviewed memory
 ```
 
-A large model score does not override a deterministic rule.
+`F1`, `S1`, `HA1` and similar short labels explain relationships. Actual source/run IDs are UUIDs.
 
-Checks include current source extraction, active definitions, allowed target, genuine recommendation evidence, duplicate canonical proposals and memory conflicts.
+## The four tiers, in order
 
-The policy then labels the proposal:
-
-```text
-Blocked      → cannot approve until corrected
-Needs Review → individual human review
-Eligible     → may participate in human bulk approval
+```mermaid
+flowchart TD
+  T0["Tier 0<br/>same ordered header layout and position"] -->|No answer| T1["Tier 1<br/>same roster context and cleaned header"]
+  T1 -->|No answer| T2["Tier 2<br/>similar header layout and same cleaned header"]
+  T2 -->|No answer| T3["Tier 3<br/>reviewed header dictionary in a matching scope"]
+  T3 -->|No answer| AI["Semantic candidates and model/manual review"]
+  T0 -->|Agreement| Match["Draft proposal; still needs this sheet's approval"]
+  T1 -->|Agreement| Match
+  T2 -->|Agreement| Match
+  T3 -->|Agreement| Match
+  T0 -->|Conflict| Human["Stop for human investigation"]
+  T1 -->|Conflict| Human
+  T2 -->|Conflict| Human
+  T3 -->|Conflict| Human
 ```
 
-Eligibility needs validated calibration. The shipped uncalibrated policy does not invent a threshold merely to enable the bulk button.
+All selected trusted answers must agree on decision kind, canonical and output target. Three votes for one answer and one vote for another still mean conflict. AI does not pick a winner among conflicting approved answers.
 
-## 1.9 Saved state, browser state and history
+## The three storage moments
 
-Suppose SQL has this decision:
-
-```text
-Revision 2: PROVIDER_NPI → NPI / Approved
+```mermaid
+flowchart LR
+  Local["Change dropdown<br/>browser-only edit"] --> Draft["Save Draft<br/>sheet_mapping_runs.rows_json"]
+  Draft --> Approve["Approve File Mapping<br/>review every header"]
+  Approve --> Decisions["mapping_decisions<br/>reviewed per-header outcomes"]
+  Approve --> Snapshot["approved_snapshot_json<br/>fixed whole-sheet result"]
+  Decisions --> Memory["approved_mapping_memory<br/>reusable reviewed facts"]
 ```
 
-You change the canonical in the browser:
+| Moment | Draft survives refresh? | Approved mapping? | New approved mapping memory? |
+|---|---|---|---|
+| Changed dropdown, no save | No guarantee. | No. | No. |
+| Saved run draft | Yes. | No. | No. |
+| Approved whole sheet | Yes, as a fixed snapshot. | Yes. | Yes, where eligible under current rules. |
 
-```text
-BROWSER: new choice / Draft / unsaved
-DATABASE: still revision 2 / old Approved choice
-```
+Automatic model results are also saved in the run for continuity. That does not make them approved `mapping_decisions`. A database with draft run results and no new decision rows can therefore be correct.
 
-After a successful meaningful save:
+## The independent version numbers
 
-```text
-DATABASE: revision 3 / new choice / Draft
-AUDIT: old state → new state
-MEMORY: old reviewed revision no longer active
-```
-
-An audit event is the record of a change. A catalogue version is a snapshot of the definitions/configuration. A mapping revision counts changes to one saved source-header decision. These are three different histories.
-
-## 1.10 Two separate kinds of human approval
-
-```text
-Approve a source mapping
-  "I accept this answer for this uploaded column."
-
-Approve a Tier 3 staging entry
-  "I accept this knowledge for future matching in its scope."
-```
-
-AI advice can create pending Tier 3 staging before Mapping Save. It cannot promote itself into the reusable registry.
-
-This separation prevents “the model said it once” from immediately becoming trusted global knowledge.
-
-## 1.11 What the ten phases contributed
-
-| Phase | Capability added | Practical example |
+| Version | Changes when | Example |
 |---|---|---|
-| 1 | App/database foundation | Browser connects to backend; health checks SQL. |
-| 2 | File ingestion and extraction | Select row 4 as the header. |
-| 3 | Manual mapping and export | Choose a canonical, review, save. |
-| 4 | Managed catalogue/versioning | Add an alias and retain a configuration snapshot. |
-| 5 | Audit/revisions/history | See Draft → Approved → reopened. |
-| 6 | Four memory tiers | Reuse an approved roster answer. |
-| 7 | Local semantic candidates | Offer five possible meanings for a new header. |
-| 8 | JEV/Qwen advice and staging | Ask for bounded advice; separately review discovered knowledge. |
-| 9 | Rules/calibration/policy | Block an invalid target and control bulk eligibility. |
-| 10 | V1 output alignment and certification | 33 fixed canonical-to-output pairs and dedicated synthetic fixtures. |
+| Header extraction `H` | You re-extract a sheet. | H1 → H2. |
+| Sheet mapping `M` | You create a new mapping revision through Edit/Re-run/Retry AI. | H1/M1 → H1/M2. |
+| Run `edit_version` | The saved run changes, including progress or edits. | Reject an older browser's save to avoid overwriting newer work. |
+| Per-header decision revision | A reviewed decision meaningfully changes. | Decision revision 1 → 2 after a later approval changes it. |
+| Catalogue version | Field configuration changes. | C17 → C18 after an alias edit. |
+| Policy/index versions | Rules or search configuration are versioned. | Preserve which evidence supported an answer. |
 
-Later phases refine older behavior. For example, the old synthetic `Demographics` category target is not the meaning of a new V1 output target.
+**Save Draft does not mean M2.** It edits the same draft M1. **Edit Mapping** on an approved M1 creates an editable M2. **Re-run Mapping** creates a new run and can invoke providers again. **Retry AI** creates a new revision but resets only the selected unresolved/no-mapping columns; other saved choices are copied unchanged.
 
-## 1.12 Current product boundary
+## Mapping approval and Tier 3 approval are different
 
-**The app exports a mapping report.** Example row:
+| Approval | Your statement | Main result |
+|---|---|---|
+| Approve File Mapping | “I reviewed all these column choices for this sheet.” | Reviewed decisions, whole-sheet snapshot and eligible memory. |
+| Approve staging entry in Settings | “This discovered meaning is suitable for future files in its scope.” | Active Tier 3 registry knowledge. |
 
-```text
-NPI 1 → PROVIDER_NPI → NPI / approved / tier_3
-```
+A model can create a pending staging entry before sheet approval. It cannot directly insert trusted registry knowledge. Approving the sheet does not automatically promote all staging entries to Tier 3.
 
-A future transformed roster would contain provider values arranged into output columns:
+## Product limits to plan around
 
-```text
-NPI,FirstName,ZipCode
-0000001000,Example,00501
-```
-
-The app has transformation metadata and a pure value-normalization helper, but the complete source-row transformation/output-file path is not connected to the normal UI/API.
-
-Other current constraints include no production multi-user login, no cloud deployment flow, and known limitations around manual Tier 3 schema selection and partial multi-request saves. The UI/backend guides explain their exact effects.
-
-## 1.13 Where these parts live in code
-
-| Part | Source |
+| Limit | Practical meaning |
 |---|---|
-| Page navigation | [App.tsx](D:/Mapper/ui/src/App.tsx) |
-| Upload and inspection | [MappingWorkspace.tsx](D:/Mapper/ui/src/MappingWorkspace.tsx) |
-| Mapping table and actions | [ManualMapping.tsx](D:/Mapper/ui/src/ManualMapping.tsx) |
-| Backend assembly | [main.py](D:/Mapper/backend/app/main.py) |
-| Governed save | [mapping_decisions.py](D:/Mapper/backend/app/db/mapping_decisions.py) |
-| Memory algorithm | [resolver.py](D:/Mapper/backend/app/memory/resolver.py) |
-| Model advice flow | [reasoning/service.py](D:/Mapper/backend/app/reasoning/service.py) |
+| Mapping report, no full roster transformation | A downstream transformation/output pipeline is still separate work. |
+| Bounded preview/type sampling | Check suspicious data; five samples cannot prove all rows are consistent. |
+| Catalogue and Top-K boundary | A model cannot pick a correct field missing from its supplied shortlist; a person can choose an active field from the full dropdown. |
+| Local model availability/resources | Missing models, timeouts and context limits require local troubleshooting or manual choices. |
+| Manual Tier 3 staging form | It currently omits output-schema selection; a NULL-schema entry does not match V1. Do not assume the form guarantees V1 reuse. AI-staged V1 entries carry schema context. |
+| Frozen V1 pairs | Structural field/output changes need a new output version; there is no full new-schema wizard. |
+| Local operator application | Reviewer text is not a completed authenticated user/role system. There is no complete cloud/tenant/security administration product. |
+| Limited operational charts | Workspace shows stage/run metrics; it is not a full billing, accuracy or all-time business analytics dashboard. |
+| Retained history | Cleanup is deliberate maintenance, not normal saving behavior. |
 
-[Next: every screen and control](02-ui-working.md)
+[Next: complete worked example](07-worked-example.md) · [See every screen](02-ui-working.md)
+
+## Slow models and saved call evidence
+
+The worker gives each waiting file one completed provider batch per turn. Qwen has a total time limit (normally 180 seconds, shared with any invalid-answer repair). A timeout becomes Needs review and other files continue. The app closes the HTTP connection instead of leaving a background inference thread behind.
+
+Actual batch requests and visible responses go into `model_call_captures`, linked to a mapping run. Mapping editor buttons open those saved records and offer text/Markdown downloads. They do not make another model call. Older runs have no reconstructed captures; memory hits need no new call.

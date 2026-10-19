@@ -3,8 +3,11 @@ import { useEffect } from 'react';
 import type { Health, LobTarget } from './api';
 import { useApi } from './useApi';
 import MappingWorkspace from './MappingWorkspace';
+import HeaderDetection from './HeaderDetection';
+import HeaderDetectionHistory from './HeaderDetectionHistory';
+import ManualMappingPage from './ManualMappingPage';
 import CatalogueManagement from './CatalogueManagement';
-import MappingHistory from './MappingHistory';
+import SheetMappingHistory from './SheetMappingHistory';
 import MemoryRegistry from './MemoryRegistry';
 import SemanticSettings from './SemanticSettings';
 import ReasoningSettings from './ReasoningSettings';
@@ -13,8 +16,9 @@ import useMappingNavigation from './useMappingNavigation';
 
 const pages = [
   { id: 'workspace', name: 'Mapping Workspace', icon: '▦' },
-  { id: 'canonical', name: 'Canonical Columns', icon: '≡' },
+  { id: 'header-history', name: 'Header Detection History', icon: '◷' },
   { id: 'history', name: 'Mapping History', icon: '◷' },
+  { id: 'canonical', name: 'Canonical Columns', icon: '≡' },
   { id: 'settings', name: 'Settings', icon: '⚙' },
 ] as const;
 function ErrorState({ message, retry }: { message: string; retry: () => void }) {
@@ -56,7 +60,8 @@ function Settings() {
 export default function App() {
   const { route, onDirtyChange } = useMappingNavigation();
   const page = route.page;
-  useEffect(() => { document.title = `${pages.find(item => item.id === page)?.name} | Agent-Mapper`; }, [page]);
+  const viewName = route.file ? route.view === 'mapping' ? 'Manual Mapping' : 'Header Detection' : pages.find(item => item.id === page)?.name;
+  useEffect(() => { document.title = `${viewName} | Agent-Mapper`; document.getElementById('main-content')?.focus(); }, [viewName, route.file, route.sheet]);
   return <div className="app-layout">
     <a className="skip-link" href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>Skip to content</a>
     <aside className="sidebar">
@@ -65,12 +70,16 @@ export default function App() {
       <nav aria-label="Main navigation" className="nav flex-column">{pages.map(item => <a key={item.id} href={`#${item.id}`} className={`nav-link ${page === item.id ? 'active' : ''}`} aria-current={page === item.id ? 'page' : undefined}><span className="nav-icon" aria-hidden="true">{item.icon}</span>{item.name}</a>)}</nav>
       <div className="sidebar-footer"><div className="local-label">LOCAL DEVELOPMENT</div><DatabaseStatus /><div className="version-label">Phase 10 · Provider demographics</div></div>
     </aside>
-    <div className="main-shell"><header className="topbar"><span>Agent-Mapper <span className="breadcrumb-separator">/</span> <strong>{pages.find(item => item.id === page)?.name}</strong></span><span className="environment-pill"><span className="status-dot online" />Local workspace</span></header>
+    <div className="main-shell"><header className="topbar"><span>Agent-Mapper <span className="breadcrumb-separator">/</span> <strong>{viewName}</strong></span><span className="environment-pill"><span className="status-dot online" />Local workspace</span></header>
       <main id="main-content" tabIndex={-1}>
-        {page === 'workspace' && <MappingWorkspace key={route.file} onDirtyChange={onDirtyChange} />}
-        {page === 'canonical' && <CatalogueManagement />}
-        {page === 'settings' && <Settings />}
-        {page === 'history' && <MappingHistory />}
+        {route.file && (route.view === 'mapping'
+          ? <ManualMappingPage key={`${route.file}-${route.sheet}-${route.revision}`} fileId={route.file} sheetId={route.sheet} revision={route.revision} runId={route.run} onDirtyChange={onDirtyChange} />
+          : <HeaderDetection key={`${route.file}-${route.sheet}`} fileId={route.file} initialSheet={route.sheet} onDirtyChange={onDirtyChange} />)}
+        {!route.file && page === 'workspace' && <MappingWorkspace />}
+        {!route.file && page === 'canonical' && <CatalogueManagement />}
+        {!route.file && page === 'settings' && <Settings />}
+        {!route.file && page === 'history' && <SheetMappingHistory />}
+        {!route.file && page === 'header-history' && <HeaderDetectionHistory />}
         <footer className="content-footer"><span>Built for clarity. Designed for human review.</span><span>PHASE 10 / 10</span></footer>
       </main>
     </div>

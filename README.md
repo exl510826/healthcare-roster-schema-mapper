@@ -21,6 +21,25 @@ Memory suggestions remain drafts until explicit human review. Local embedding in
 supports candidate discovery; humans still make mapping decisions. Hosted JEV is used
 only for explicit AI requests when a backend key is configured; local/manual fallback remains available.
 
+## Current workflow: CR-002
+
+Use **Mapping Workspace** to track header, mapping, and approval milestones.
+Upload files in **Header Detection History → Header Detection → Extract Headers → Save Header**.
+Then open **Manual Mapping**: its first visit starts one saved bulk job over that sheet's headers.
+Memory-resolved columns skip inference. JEV receives up to four independent header questions
+per request; only unresolved columns then reach Qwen in batches of up to three. Each column
+keeps its own Top-K choices and validation. Reopening the same job reuses its results.
+Review/correct the grid, **Save Draft**, then **Approve File Mapping** once for the entire sheet.
+This is explicit human review, not calibrated automatic approval. Header edits and approved mapping
+edits preserve older revisions. Header exports require Save Header; mapping Excel/JSON requires approval.
+
+Existing uploads need an explicit Save Header; migration does not invent historical confirmations.
+Header Detection History contains header review and header exports. Mapping History contains
+mapping review, metrics, and approved mapping exports. Identical file bytes, filename, sheet
+identity and output context reuse an active confirmed header snapshot; conflicting saved header
+interpretations require fresh review. No mapping approval is copied. New uploads are stored separately.
+See [CR-002 completion and test evidence](specs/changes/CR-002-completion.md).
+
 ## Prerequisites
 
 - Windows with access to the existing `ASHWATHAMA\SQLEXPRESS` / `agent_parser` database.
@@ -78,15 +97,11 @@ The Vite proxy is a development feature. Production hosting is outside the curre
 
 ## What to try
 
-1. **Mapping Workspace:** drag/drop or choose an `.xlsx` / UTF-8 `.csv`, select a sheet,
-   inspect the suggested row and preview, confirm/override the header row, and extract.
-   The result shows raw/normalized headers, positions, primitive types, limited samples,
-   and immediate neighbors. Duplicate and blank headers retain separate positions.
-   Changing the header row hides old results until re-extraction. Refresh the current
-   file URL to reopen the persisted sheet/row and extracted context. Choose **Manual
-   mapping** to map the extracted headers, or use **Open stored roster** to reopen one
-   of the 50 most recent local uploads. Each source column has an independent mapping,
-   including duplicate and blank headers.
+1. **Header Detection History:** choose the output definition and upload an `.xlsx` / UTF-8 `.csv`.
+   Review each worksheet, confirm/override the suggested header row, **Extract Headers**, then
+   **Save Header**. The Workspace shows completed stages. Open **Mapping History → Start Mapping**,
+   review dropdowns and Top-K stars, **Save Draft**, then **Approve File Mapping**. Mapping exports
+   appear after approval. Duplicate and blank headers remain separate physical columns.
 2. **Canonical Columns:** search definitions by ID, name, alias, abbreviation,
    description or domain. Filter by domain, type, active state and LOB applicability.
    Add/edit definitions, aliases and abbreviations; manage LOB targets in their tab.
@@ -714,11 +729,16 @@ Use `--probe-models` for real local model probes and `--check-jev` for one small
 synthetic JEV access probe. The output distinguishes configuration readiness from live
 invocation verification. Missing JEV access is a supported local-Qwen fallback.
 
-In Manual mapping, retrieve semantic candidates, then choose **Get AI recommendation**
-for one column. This can make one paid JEV call; there are no implicit paid retries.
+The current sheet mapping editor runs the saved batch pipeline: memory first, then
+JEV for eligible misses (up to 4 questions and 8,000 serialized state characters), then
+Qwen for unresolved columns (up to 3). **Retry AI** creates a new revision for selected
+unresolved/no-mapping columns; **Retry unresolved AI** covers all such columns.
+Other saved choices remain unchanged. Save Draft first. There are no implicit paid retries.
+The older per-header API remains available for legacy integrations.
 JEV receives only bounded, allowlisted header/type/neighbor/LOB/state and candidate
-context. Provider name, roster ID and raw samples are excluded. Descriptions/definitions
-are bounded to reduce input cost. Qwen uses richer local metadata, with raw samples
+context. Provider name and roster ID are excluded from JEV. Up to three masked sample values
+of 64 characters per column are now included in JEV and Qwen prompts. Descriptions/definitions
+are bounded to reduce input cost. Qwen uses richer local metadata, with complete source rows
 still excluded. Neither model chooses a LOB target.
 
 The star and JEV/Qwen badge mark advice. **Accept JEV/Qwen recommendation** stages an
@@ -912,3 +932,36 @@ synthetic roster workflows. Synthetic certification does not establish productio
 See [fixture provenance and regeneration](backend/data/phase10/README.md),
 [certification results](reports/agent_mapper_certification.md), and
 [Phase 10 completion report](docs/phase-10-completion.md).
+# CR-001 workflow and isolated tests
+
+The workspace now opens a file dashboard. Use **Header Detection** on a file card, confirm
+the sheet and row, and extract. **Manual Mapping** opens only for the persisted current
+sheet/revision. Existing mapping, review, history, and export actions remain available.
+
+CR-001 tests use `agent_parser_cr001_test`, ports **8011/5181**, synthetic model fixtures,
+and upload/evidence storage under ignored `.local/cr001-tests/`. The browser launcher
+refuses occupied test ports and verifies the backend's test-database identity before
+starting the UI. SQL pytest runs refuse the working database.
+
+Prepare the test database from `backend`:
+
+```powershell
+.\.venv\Scripts\python.exe -B scripts\cr001_environment.py prepare
+```
+
+Then run the browser acceptance suite from `ui`:
+
+```powershell
+npm run test:e2e:cr001
+```
+
+The optional existing ingestion/mapping/history browser subset uses
+`CR001_LEGACY=1` with that same command. It enables legacy catalogue fixtures only in the
+guarded test database. It has no paid-provider dependency. The completion report is
+[`specs/changes/CR-001-completion.md`](specs/changes/CR-001-completion.md).
+
+### Qwen deadlines and model-call inspection
+
+The current sheet worker rotates waiting files after each provider batch. Qwen uses a total batch deadline (`SLM_TIMEOUT_SECONDS`, default 180); invalid-answer repair shares that budget. A timeout becomes Needs review without an automatic retry, and queued files continue without an open browser tab.
+
+After every column finishes, **JEV prompts & responses** and **QWEN prompts & responses** beside Retry unresolved AI open saved actual requests and visible answers. The popup offers `.txt` and `.md` downloads. Captures are stored separately in `model_call_captures` (migration 014); keys/private thinking are excluded. Older runs have no reconstructed prompts. See [the main guide](docs/AGENT-MAPPER-EXPLAINED.md#see-the-actual-jevqwen-prompts-and-answers).

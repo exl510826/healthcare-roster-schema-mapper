@@ -1,65 +1,64 @@
-# Agent-Mapper — detailed guide with examples
+# Agent-Mapper documentation
 
-These guides explain **the current application**, from the first file upload to saved mappings, reusable knowledge and export.
+Updated 18 October 2026 for the current sheet workflow and the latest sample-aware prompts, searchable dropdowns, selective AI retry, routing evidence, approval diagnostics, Qwen total deadlines and saved model-call popups.
 
-They use one main example throughout:
+Start with **[AGENT-MAPPER-EXPLAINED.md](../AGENT-MAPPER-EXPLAINED.md)** if you want one complete document. It includes the architecture, current pages, header detection, memory tiers, vectors/cosine, JEV/Qwen requests and responses, all **24 database tables**, UI/table connections and a SQL walkthrough.
 
-```text
-An incoming Excel column is called:  NPI 1
-Its internal meaning is:            PROVIDER_NPI
-Its configured output column is:    NPI
-The source business is:             MEDICAID
+**Visual backend walkthrough:** [Open the offline HTML guide](../ui/backend-tables-walkthrough.html). Follow one example file through all 24 tables, compare before/after records, explore SQL/JSON relationships, and print the complete reference.
+
+Use the smaller guides when you want one topic at a time.
+
+## Suggested reading order
+
+| Order | Guide | What you will understand |
+|---:|---|---|
+| 1 | [Overall architecture](01-overall-architecture.md) | What the product delivers and how the browser, backend, storage, SQL and models fit together. |
+| 2 | [Complete worked example](07-worked-example.md) | The actual clicks and records from upload through whole-sheet approval and export. |
+| 3 | [UI working](02-ui-working.md) | Every current page, its controls and which actions save immediately. |
+| 4 | [Tables, UI connections and memory](06-terms-database-memory.md) | All 24 tables, file/sheet/header hierarchy, page connections, actual foreign keys and tiers 0–3. |
+| 5 | [AI usage](05-ai-usage.md) | Vectors from zero, cosine math/storage, real batch prompt shapes and safe fallback. |
+| 6 | [Backend working](03-backend-working.md) | Requests, draft JSON, checkpoints, validation, version checks and approval transactions. |
+| 7 | [Testing framework](04-testing-framework.md) | Test layers, what fakes prove, and guarded commands using the separate test database. |
+
+If your immediate question is **“Which UI button changes which table?”**, start with the main guide's [page/API/table map](../AGENT-MAPPER-EXPLAINED.md#23-page--api--table-map) and [table hierarchy](../AGENT-MAPPER-EXPLAINED.md#24-the-main-file-to-decision-hierarchy).
+
+## The current workflow in one picture
+
+```mermaid
+flowchart TD
+  Header["Header Detection History<br/>choose output and upload"] --> Confirm["Review row → Extract Headers → Save Header"]
+  Confirm --> Overview["Mapping Workspace<br/>watch stages / Start Mapping"]
+  Overview --> Job["Mapping History/editor<br/>memory → candidates → batched JEV → selective batched Qwen"]
+  Job --> Draft["Review choices → Save Draft"]
+  Draft --> Approval["Approve File Mapping<br/>all confirmed headers together"]
+  Approval --> Export["Fixed approved mapping report<br/>and reviewed memory"]
 ```
 
-The guides explain both the normal result and the cases where the app refuses, skips or asks for review. Example IDs and people are fictional. Example model scores illustrate decisions; they are not measured accuracy claims.
+An identical upload can reuse its valid confirmed headers. It does not inherit mapping approval.
 
-## Choose where to start
+## Names used throughout
 
-| Your question | Read |
+```text
+Rendering NPI = original source label
+rendering npi = cleaned spelling
+PROVIDER_NPI = internal business meaning, called a canonical
+NPI = exact configured output field, shown under LOB Target
+MEDICAID = source business context
+V1 = the selected versioned output definition
+```
+
+## Three distinctions that prevent confusion
+
+| Things to separate | Example |
 |---|---|
-| What are we building, and how do all the parts connect? | [1. Overall architecture](01-overall-architecture.md) |
-| What does every screen/control do? What changes when I click? | [2. UI working](02-ui-working.md) |
-| What happens behind a button? Which Python functions and APIs are used? | [3. Backend working](03-backend-working.md) |
-| How do tests work? What does a passing test actually prove? | [4. Testing framework](04-testing-framework.md) |
-| When do embeddings, JEV and Qwen run? What do they receive? | [5. AI usage](05-ai-usage.md) |
-| What are the database tables and four memory tiers for? | [6. Terms, database and memory](06-terms-database-memory.md) |
-| Can I follow a complete example, including mistakes and corrections? | [7. Complete worked example](07-worked-example.md) |
+| Header confirmation and mapping approval | Save Header confirms the incoming labels; Approve File Mapping accepts their business meanings. |
+| Browser edits, saved drafts and reviewed decisions | Dropdown change → browser; Save Draft → run JSON; sheet approval → decisions/snapshot/memory. |
+| A mapping report and a transformed roster | The app exports column connections; it does not yet transform every provider data row into a new output roster. |
 
-**For a first read:** Architecture → Worked example → UI → Memory → AI. Read Backend and Testing when you want the implementation detail.
+JEV normally receives up to **4 independent header questions** per request. Only unresolved eligible columns then reach Qwen in batches of up to **3**. Stars mark advice, never approval.
 
-## Three distinctions used in every guide
+All example people, IDs and model answers are fictional. Numeric scores explain behavior unless explicitly described as a checked calculation or dated implementation test result.
 
-### 1. A suggestion is not a saved decision
+The [HTML screen reference](../ui/agent-mapper-amendment-ui-wireframes.html) is an offline illustration of the current page separation and table flow. Its buttons switch examples; they do not connect to your application/database.
 
-```text
-Suggested answer → you apply/select it → local draft → review → Save
-```
-
-### 2. Source business, internal meaning and output name are different
-
-```text
-MEDICAID        = source business context
-PROVIDER_NPI    = internal canonical meaning
-NPI             = final configured output column name
-```
-
-### 3. Mapping export is not a transformed roster
-
-```text
-Available:
-"NPI 1" → PROVIDER_NPI → NPI → export a record of that mapping
-
-Not connected as a complete normal-app workflow:
-read every provider row → transform all values → write a new business roster
-```
-
-## How to read the examples
-
-- **You do:** the action in the browser.
-- **The app does:** the UI/backend behavior.
-- **Saved data:** what is actually written, if anything.
-- **Failure example:** what happens when something is invalid or unavailable.
-
-Links to Python/React files are included after the explanations. You do not need to read source code to follow the guide.
-
-These files replace the earlier short summaries. This documentation rewrite does not change application code, configuration or database data.
+The documentation update reads source/schema metadata and edits documentation. It does not reset/reseed business data, restart the app or run paid models.

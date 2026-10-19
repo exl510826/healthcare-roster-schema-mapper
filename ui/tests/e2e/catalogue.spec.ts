@@ -50,7 +50,7 @@ test('managed catalogue, LOB targets and historical mappings remain consistent',
   const scope = `/api/files/${file.source_file_id}/sheets/${sheet.source_sheet_id}`;
   expect((await request.post(`${scope}/extract`, { data: { header_row: 0 } })).status()).toBe(200);
   await page.goto(`/#workspace?file=${file.source_file_id}`);
-  await page.getByRole('button', { name: 'Manual mapping', exact: true }).click();
+  await page.getByRole('link', { name: 'Manual Mapping', exact: true }).click();
   await page.getByLabel('Canonical A', { exact: true }).selectOption(id);
   await page.getByLabel('LOB A', { exact: true }).selectOption(target);
   await page.getByRole('button', { name: 'Save mappings', exact: true }).click();
@@ -67,9 +67,9 @@ test('managed catalogue, LOB targets and historical mappings remain consistent',
   await form.getByRole('button', { name: 'Save canonical', exact: true }).click();
   await expect(form).not.toBeVisible();
   await expect(page.locator('.catalogue-version')).toContainText(`Version ${before + 3}`);
-  await mkdir(path.resolve('../docs/evidence/phase-4'), { recursive: true });
+  await mkdir(path.resolve('../.local/cr001-tests/legacy/phase-4'), { recursive: true });
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: path.resolve('../docs/evidence/phase-4/catalogue-management.png'), fullPage: true });
+  await page.screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-4/catalogue-management.png'), fullPage: true });
   await page.getByRole('button', { name: `Deactivate ${id}`, exact: true }).click();
   await expect(page.getByRole('button', { name: `Reactivate ${id}`, exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'LOB targets', exact: true }).click();
@@ -87,9 +87,9 @@ test('managed catalogue, LOB targets and historical mappings remain consistent',
   await expect(page.getByRole('button', { name: `Reactivate ${target}`, exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Version history', exact: true }).click();
   await expect(page.getByRole('columnheader', { name: 'Snapshot Hash' })).toBeVisible();
-  await page.screenshot({ path: path.resolve('../docs/evidence/phase-4/version-history.png'), fullPage: false });
+  await page.screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-4/version-history.png'), fullPage: false });
   await page.goto(`/#workspace?file=${file.source_file_id}`);
-  await page.getByRole('button', { name: 'Manual mapping', exact: true }).click();
+  await page.getByRole('link', { name: 'Manual Mapping', exact: true }).click();
   await expect(page.getByLabel('Canonical A', { exact: true })).toHaveValue(id);
   await expect(page.getByLabel('Canonical A', { exact: true }).locator('option:checked')).toHaveText('PHASE4_BROWSER_MEMBER (inactive)');
   await expect(page.getByLabel('LOB A', { exact: true }).locator('option:checked')).toHaveText('Phase 4 Browser LOB (inactive)');
@@ -100,7 +100,7 @@ test('managed catalogue, LOB targets and historical mappings remain consistent',
   expect(historical.standardized_col_name).toBe('PHASE4_BROWSER_MEMBER');
   await page.getByRole('button', { name: 'Details A', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Mapping details', exact: true })).toContainText('PHASE4_BROWSER_MEMBER');
-  await page.getByRole('region', { name: 'Manual mapping workspace', exact: true }).screenshot({ path: path.resolve('../docs/evidence/phase-4/historical-mapping.png') });
+  await page.getByRole('region', { name: 'Manual mapping workspace', exact: true }).screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-4/historical-mapping.png') });
 });
 
 test('catalogue CSV and JSON imports are atomic and downloadable', async ({ page, request }) => {
@@ -154,5 +154,5 @@ test('catalogue CSV and JSON imports are atomic and downloadable', async ({ page
   await expect(page.getByText('PHASE4_IMPORTED_EDITED', { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.screenshot({ path: path.resolve('../docs/evidence/phase-4/mobile-catalogue.png'), fullPage: true });
+  await page.screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-4/mobile-catalogue.png'), fullPage: true });
 });

@@ -14,6 +14,7 @@ from app.api.policy import create_policy_router
 from app.api.reasoning import create_reasoning_router
 from app.api.routes import create_router
 from app.api.semantic import create_semantic_router
+from app.api.sheet_workflow import create_sheet_workflow_router
 from app.api.upload_limit import limit_upload_body
 from app.config import Settings, load_settings
 from app.db.connection import open_connection
@@ -27,6 +28,8 @@ def create_app(
     semantic_embed: Callable | None = None,
     jev_invoke: Callable | None = None,
     qwen_invoke: Callable | None = None,
+    jev_batch_invoke: Callable | None = None,
+    qwen_batch_invoke: Callable | None = None,
 ):
     if connection_factory is None:
         configuration = settings if settings is not None else load_settings()
@@ -41,6 +44,16 @@ def create_app(
     app.include_router(create_ingestion_router(connection_factory, ingestion))
     evidence_secret = token_bytes(32)
     app.include_router(create_mapping_router(connection_factory, semantic_embed, evidence_secret))
+    app.include_router(
+        create_sheet_workflow_router(
+            connection_factory,
+            semantic_embed,
+            jev_invoke,
+            qwen_invoke,
+            jev_batch_invoke,
+            qwen_batch_invoke,
+        )
+    )
     app.include_router(create_memory_router(connection_factory))
     app.include_router(create_semantic_router(connection_factory, semantic_embed))
     app.include_router(

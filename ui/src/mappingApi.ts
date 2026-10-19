@@ -1,3 +1,4 @@
+import { extractionUrl } from './workspaceRoutes';
 import type { CanonicalColumn, LobTarget } from './api';
 import type { SourceHeader } from './ingestionApi';
 import type { MemoryTier } from './memoryApi';
@@ -31,7 +32,7 @@ async function readResponse<T>(response: Response): Promise<T> {
 }
 
 async function fetchMapping(url: string, options: RequestInit = {}) {
-  try { return await fetch(url, options); }
+  try { return await fetch(extractionUrl(url), options); }
   catch (error) {
     if (options.signal?.aborted) throw error;
     throw new Error('Cannot reach the backend. Check that the local application is running, then retry.');

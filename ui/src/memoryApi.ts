@@ -1,3 +1,4 @@
+import { extractionUrl } from './workspaceRoutes';
 import { catalogueRequest } from './catalogueApi';
 
 export type MemoryTier = 'tier_0' | 'tier_1' | 'tier_2' | 'tier_3';
@@ -22,5 +23,5 @@ export type RegistryEntry = {
   occurrence_count?: number; candidate_rank?: number | null; semantic_index_version_id?: string | null;
 };
 export type StagingInput = Pick<RegistryEntry, 'normalized_header' | 'canonical_id' | 'lob_target_id' | 'decision_kind' | 'lob' | 'state' | 'provider_name' | 'reasoning_summary'>;
-export const resolveMemory = (fileId: string, sheetId: string, signal?: AbortSignal) => catalogueRequest<MemoryResult>(`files/${encodeURIComponent(fileId)}/sheets/${encodeURIComponent(sheetId)}/memory/resolve`, { method: 'POST', signal });
+export const resolveMemory = (fileId: string, sheetId: string, signal?: AbortSignal) => catalogueRequest<MemoryResult>(extractionUrl(`files/${encodeURIComponent(fileId)}/sheets/${encodeURIComponent(sheetId)}/memory/resolve`), { method: 'POST', signal });
 export const memoryTierLabel = (tier: string | null | undefined) => tier?.startsWith('tier_') ? `Tier ${tier.slice(-1)}` : tier === 'manual' ? 'Manual' : tier === 'jev' ? 'JEV' : tier === 'slm' ? 'Qwen' : '—';

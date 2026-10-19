@@ -194,7 +194,7 @@ def test_authoritative_scope_active_lookups_and_atomic_validation(mapping_api):
         client.put(
             f"{existing_other_sheet}/mapping", json={"decisions": [decision(headers[0])]}
         ).status_code
-        == 422
+        == 409
     )
     assert (
         client.put(
@@ -298,7 +298,7 @@ def test_mapping_constraints_and_exact_schema(mapping_api):
                 "SELECT COUNT(*) FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id "
                 "WHERE s.name='agent_mapper'"
             ).fetchone()[0]
-            == 20
+            == 24
         )
         catalogue_id = connection.execute(
             "SELECT TOP(1) catalogue_version_id FROM agent_mapper.catalogue_versions "
