@@ -22,6 +22,11 @@ def prepare_policy(connection, workspace, requests, memory, sheet_id):
     return {
         "policy": policy,
         "counts": counts,
+        "target_counts": Counter(
+            item.get("lob_target_id")
+            for item in proposed.values()
+            if item.get("lob_target_id") and item["status"] != "rejected"
+        ),
         "canonicals": {item["canonical_id"]: item for item in list_canonicals(connection)},
         "defaults": defaults_for_catalogue(connection),
         "headers": {item["source_header_id"]: item for item in workspace["headers"]},
@@ -59,6 +64,9 @@ def evaluate_record(connection, record, request, prepared, version, old=None, se
         raise HTTPException(
             409, "Mapping policy changed. Evaluate the current policy before saving."
         )
+    canonical = prepared["canonicals"].get(record["standardized_col_id"], {})
+    vector = canonical.get("field_type") == "vector"
+    target = prepared["targets"].get(record["lob_target_id"], {})
     checks = evaluate_guardrails(
         record,
         {
@@ -74,7 +82,15 @@ def evaluate_record(connection, record, request, prepared, version, old=None, se
             .get("resolution")
             == "conflict",
             "lob_default": prepared["defaults"].get(record["standardized_col_id"], {}),
-            "duplicate": prepared["counts"][record["standardized_col_id"]] > 1,
+            "duplicate": not vector and prepared["counts"][record["standardized_col_id"]] > 1,
+            "vector_target_valid": not vector
+            or bool(
+                target.get("vector_canonical_id") == record["standardized_col_id"]
+                and target.get("vector_occurrence")
+                and target.get("active")
+            ),
+            "vector_target_duplicate": vector
+            and prepared["target_counts"][record["lob_target_id"]] > 1,
             "context": prepared["context"],
             "output_schema_valid": not prepared["context"].get("output_schema_id")
             or (

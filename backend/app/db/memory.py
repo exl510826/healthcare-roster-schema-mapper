@@ -225,7 +225,7 @@ def load_evidence(connection):
     registry = rows(connection, "SELECT * FROM agent_mapper.tier3_mapping_registry WHERE active=1")
     for entry in registry:
         entry["tier3_mapping_id"] = str(entry["tier3_mapping_id"]).lower()
-    return memory, registry, snapshot(connection)
+    return memory, registry, snapshot(connection, include_instances=True)
 
 
 def resolve_sheet(connection, file_id, sheet_id, threshold):

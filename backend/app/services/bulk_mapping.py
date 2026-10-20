@@ -104,6 +104,15 @@ def public_run(run):
 
 
 def persist_rows(connection, run_id, records, status):
+    from app.db.source_headers import get_source_headers
+    from app.services.vector_fields import resolve_vector_rows
+
+    sheet = connection.execute(
+        "SELECT source_sheet_id FROM agent_mapper.sheet_mapping_runs WHERE run_id=?", run_id
+    ).fetchone()
+    records[:] = resolve_vector_rows(
+        connection, records, get_source_headers(connection, str(sheet[0]))
+    )
     connection.execute(
         "UPDATE agent_mapper.sheet_mapping_runs SET rows_json=?,status=?,"
         "edit_version=edit_version+1,updated_at=SYSUTCDATETIME() WHERE run_id=? "
@@ -507,6 +516,10 @@ def _process_run_single(factory, run_id, embed, jev, qwen):
         row["duration_ms"] = (time.perf_counter() - started) * 1000
         records[index] = row
         with factory() as connection:
+            from app.services.vector_fields import resolve_vector_rows
+
+            row = resolve_vector_rows(connection, [row], list(headers.values()))[0]
+            records[index] = row
             if row.get("recommendation") and row["recommendation"]["decision"] in {
                 "map",
                 "no_valid_mapping",
@@ -604,7 +617,25 @@ def save_draft(connection, run_id, version, edits):
                 if canonical == row["standardized_col_id"]
                 else info.get("default_lob_target_id"),
             )
-            if canonical and target not in info.get("allowed_lob_target_ids", []):
+            if canonical and info.get("field_type") == "vector":
+                from app.services.vector_fields import ensure_vector_target
+
+                header = next(
+                    h for h in workspace["headers"] if h["source_header_id"] == identifier
+                )
+                if not target or target == info.get("default_lob_target_id"):
+                    instance = ensure_vector_target(connection, canonical, header["raw_header"])
+                    target = instance["lob_target_id"]
+                else:
+                    from app.db.catalogue import get_record
+
+                    instance = get_record(connection, target, "lob")
+                    if instance.get("vector_canonical_id") != canonical or not instance["active"]:
+                        raise ValueError(
+                            "Choose a concrete occurrence belonging to this vector field."
+                        )
+                row["lob_target_name"] = instance["lob_target_name"]
+            elif canonical and target not in info.get("allowed_lob_target_ids", []):
                 raise ValueError("Choose an active allowed LOB target for this canonical.")
             if not canonical:
                 target = None

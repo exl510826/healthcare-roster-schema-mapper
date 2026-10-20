@@ -138,6 +138,10 @@ def apply_scripts(connection, directory: Path, kind: str) -> list[str]:
                 calibration_status="insufficient_labelled_data",
             )
             activate_policy(connection, config, "Phase 10 output-schema governance")
+        if "015_vector_fields.sql" in pending:
+            from app.output_schema.vectors import seed_vector_catalogue
+
+            seed_vector_catalogue(connection)
         if kind == "seed" and pending:
             if (
                 connection.execute(

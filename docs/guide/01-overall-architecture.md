@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Main guide](../AGENT-MAPPER-EXPLAINED.md)
 
-Updated 18 October 2026. Start here for the product, its pages, the backend and the way reviewed work becomes reusable. All examples are fictional.
+Updated 20 October 2026. Start here for the product, its pages, the backend and the way reviewed work becomes reusable. All examples are fictional.
 
 ## The product and its parts
 
@@ -41,6 +41,18 @@ flowchart LR
 `Provider Identifier` is a category. It is not an output column. `MEDICAID` is the source business. It is not the NPI output field either.
 
 An **output schema** is the named set of expected output fields. The current V1 schema is `MEDICAID_PROVIDER_DEMOGRAPHICS_V1`, with 33 fixed canonical/output pairs.
+
+V2 is also available: **32 scalar fields plus 2 repeating fields**, Specialty and Language. V1 keeps its original fixed definitions. Choose V2 before uploading a file with repeated specialties or languages.
+
+```mermaid
+flowchart LR
+  Source["Language 1 / Language_42"] --> Meaning["One canonical: PROVIDER_LANGUAGE"]
+  Meaning --> Kind["SQL field_type = vector<br/>template = Provider_language_*"]
+  Kind --> Slot["Backend reads occurrence 1 / 42"]
+  Slot --> Target["Separate targets: Provider_language_1 / Provider_language_42"]
+```
+
+Repeating business fields and search embeddings are different uses of the word vector. A repeating Language field keeps occurrences separate; an embedding is a list of numbers used to compare text. Neither requires a new vector database. See [scalar/vector fields](08-scalar-vector-fields.md) and the [complete data model](../DATA-MODEL.md).
 
 The model recommends the meaning. The catalogue supplies the output field:
 

@@ -17,8 +17,9 @@ export type SourceHeader = {
 };
 export type Preview = {
   suggestion_source?: string;
+  scoring_version?: string; label_version?: string;
   suggested_header_row: number | null; detection_status: 'confident' | 'ambiguous' | 'no_candidate';
-  candidate_scores: { row_index: number; score: number }[];
+  candidate_scores: { row_index: number; score: number; reasons?: string[]; components?: Record<string, number> }[];
   rows: { row_index: number; values: string[] }[]; available_rows: number;
   max_header_row: number; column_count: number; preview_max_columns: number; rows_truncated: boolean;
 };

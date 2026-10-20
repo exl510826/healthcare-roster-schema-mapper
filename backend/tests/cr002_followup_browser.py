@@ -12,6 +12,7 @@ from tests.cr001_browser import fixture_embeddings
 
 def create_browser_app():
     settings = load_settings()
+    os.environ["EMBEDDING_MODEL_REVISION"] = "synthetic-cr001-fixture-v1"
     if settings["database"] != "agent_parser_cr001_test":
         raise ValueError("Follow-up tests refuse the working database.")
     fake_jev_enabled = os.environ.get("FOLLOWUP_FAKE_JEV") == "1"

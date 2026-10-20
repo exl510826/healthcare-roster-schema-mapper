@@ -2,7 +2,22 @@
 
 [Guide index](README.md) · [Main guide](../AGENT-MAPPER-EXPLAINED.md)
 
-Updated 18 October 2026. This guide includes the current batch prompts and request shapes, worked cosine calculations, actual SQL vector storage, and illustrative model responses. Prompt examples are generated from the real builders; no model call was needed to write them.
+Updated 20 October 2026. This guide includes the current batch prompts and request shapes, worked cosine calculations, actual SQL vector storage, and illustrative model responses. Prompt examples are generated from the real builders; no model call was needed to write them.
+
+## Who chooses the vector slot?
+
+The models choose a standardized meaning from the candidate list. The backend chooses the numbered LOB target using SQL metadata and the source label. These are different jobs:
+
+```text
+Language_42 → model/manual choice: PROVIDER_LANGUAGE
+            → canonical_columns: vector, Provider_language_*
+            → backend occurrence rule: 42
+            → lob_targets: Provider_language_42
+```
+
+This creates neither a new canonical meaning nor another embedding for every slot. Concrete target instances are excluded from catalogue version hashes, so creating slot 42 does not require rebuilding the search index. Header-row detection also makes no model call; it uses the local scoring rules in the [main guide](../AGENT-MAPPER-EXPLAINED.md#33-how-the-app-scores-a-likely-header-row).
+
+See the [data model](../DATA-MODEL.md) for the separate storage of repeating fields, search embeddings, model-call evidence, and reviewed decisions.
 
 ## Vectors and cosine similarity
 
@@ -122,6 +137,8 @@ flowchart LR
 1 vector = 1,024 numbers × 4 bytes = 4,096 bytes
 33 vectors = 135,168 bytes = 132 KiB of vector payload
 ```
+
+The 33-vector figure is a V1-only example, not a fixed index size. With the original 33 V1 definitions plus 34 V2 definitions, the payload example is 67 × 4096 = 274,432 bytes (268 KiB). Actual index size follows active canonical definitions. Creating Language slot 42 adds no embedding; retrieval still filters candidates to the file's output scope.
 
 That excludes table/index/version overhead and is not the size of the entire database.
 

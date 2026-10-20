@@ -1,12 +1,16 @@
 # Agent-Mapper documentation
 
-Updated 18 October 2026 for the current sheet workflow and the latest sample-aware prompts, searchable dropdowns, selective AI retry, routing evidence, approval diagnostics, Qwen total deadlines and saved model-call popups.
+Updated 20 October 2026 for header scoring (including long descriptions), scalar/vector fields, the current sheet workflow, sample-aware prompts, searchable dropdowns, selective AI retry, routing evidence, approval diagnostics, Qwen deadlines and saved model-call popups.
 
 Start with **[AGENT-MAPPER-EXPLAINED.md](../AGENT-MAPPER-EXPLAINED.md)** if you want one complete document. It includes the architecture, current pages, header detection, memory tiers, vectors/cosine, JEV/Qwen requests and responses, all **24 database tables**, UI/table connections and a SQL walkthrough.
 
 **Visual backend walkthrough:** [Open the offline HTML guide](../ui/backend-tables-walkthrough.html). Follow one example file through all 24 tables, compare before/after records, explore SQL/JSON relationships, and print the complete reference.
 
+**Data model:** [Read the model and diagrams](../DATA-MODEL.md), or [open the interactive table map](../ui/data-model.html). It covers all 24 tables, all 40 SQL foreign keys, the fields used to join them, and the separate links inside JSON. Click a table in the interactive map to highlight its parents and children.
+
 Use the smaller guides when you want one topic at a time.
+
+New: [Scalar and vector fields](08-scalar-vector-fields.md) explains the V2 wildcard targets, named Specialty positions, unlimited configured slot counts, and duplicate checks.
 
 ## Suggested reading order
 
@@ -16,6 +20,7 @@ Use the smaller guides when you want one topic at a time.
 | 2 | [Complete worked example](07-worked-example.md) | The actual clicks and records from upload through whole-sheet approval and export. |
 | 3 | [UI working](02-ui-working.md) | Every current page, its controls and which actions save immediately. |
 | 4 | [Tables, UI connections and memory](06-terms-database-memory.md) | All 24 tables, file/sheet/header hierarchy, page connections, actual foreign keys and tiers 0–3. |
+| 4a | [Data model](../DATA-MODEL.md) | Table-by-table keys, relationship diagrams, the complete join map, and a provider-language example. |
 | 5 | [AI usage](05-ai-usage.md) | Vectors from zero, cosine math/storage, real batch prompt shapes and safe fallback. |
 | 6 | [Backend working](03-backend-working.md) | Requests, draft JSON, checkpoints, validation, version checks and approval transactions. |
 | 7 | [Testing framework](04-testing-framework.md) | Test layers, what fakes prove, and guarded commands using the separate test database. |
@@ -61,4 +66,4 @@ All example people, IDs and model answers are fictional. Numeric scores explain 
 
 The [HTML screen reference](../ui/agent-mapper-amendment-ui-wireframes.html) is an offline illustration of the current page separation and table flow. Its buttons switch examples; they do not connect to your application/database.
 
-The documentation update reads source/schema metadata and edits documentation. It does not reset/reseed business data, restart the app or run paid models.
+These documentation pages are offline references. Opening them does not modify business data or call models.

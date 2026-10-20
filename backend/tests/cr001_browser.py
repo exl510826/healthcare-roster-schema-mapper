@@ -45,6 +45,7 @@ def fixture_qwen(messages, candidates, settings):
 
 def create_browser_app():
     settings = load_settings()
+    os.environ["EMBEDDING_MODEL_REVISION"] = "synthetic-cr001-fixture-v1"
     if settings["database"] != "agent_parser_cr001_test":
         raise ValueError("CR-001 tests refuse to connect to the working database.")
     os.environ["LOCAL_ONLY"] = "true"

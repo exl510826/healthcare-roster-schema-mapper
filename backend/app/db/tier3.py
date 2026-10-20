@@ -131,7 +131,7 @@ def create_staging(connection, payload):
         lock_catalogue(connection, "Shared")
         lock_memory(connection)
         validate_output_scope(connection, record)
-        if not usable({**record, "active": True}, snapshot(connection)):
+        if not usable({**record, "active": True}, snapshot(connection, include_instances=True)):
             raise ValueError(
                 "Canonical/LOB selection is inactive, missing, or contradicts catalogue "
                 "applicability."
@@ -211,7 +211,9 @@ def review_staging(connection, identifier, action):
                 }
             )
             validate_output_scope(connection, validated)
-            if not usable({**validated, "active": True}, snapshot(connection)):
+            if not usable(
+                {**validated, "active": True}, snapshot(connection, include_instances=True)
+            ):
                 raise ValueError(
                     "Canonical/LOB selection is inactive, missing, or contradicts catalogue"
                     " applicability."
@@ -289,7 +291,9 @@ def set_registry_active(connection, identifier, active):
         if not found:
             raise HTTPException(404, "Registry entry was not found.")
         old = found[0]
-        if active and not usable({**old, "active": True}, snapshot(connection)):
+        if active and not usable(
+            {**old, "active": True}, snapshot(connection, include_instances=True)
+        ):
             raise ValueError("Registry entry no longer has a usable canonical/LOB selection.")
         if bool(old["active"]) != active:
             connection.execute(

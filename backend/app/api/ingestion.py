@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 from typing_extensions import NotRequired, TypedDict
 
+from app.db.catalogue import header_detection_labels
 from app.db.diagnostics import database_failure, log_database_error
 from app.db.source_files import get_source_file, insert_source_file, list_source_files
 from app.db.source_headers import get_source_headers, replace_source_headers
@@ -94,6 +95,12 @@ def create_ingestion_router(connection_factory: Callable, settings: IngestionSet
 
         with connection_factory() as connection:
             saved = state_for(connection, str(sheet_id))
+            labels = (
+                ()
+                if saved["confirmed_revision"] == sheet["current_extraction_revision"]
+                and not saved["rejected"]
+                else header_detection_labels(connection)
+            )
         if (
             saved["confirmed_revision"] == sheet["current_extraction_revision"]
             and not saved["rejected"]
@@ -105,7 +112,7 @@ def create_ingestion_router(connection_factory: Callable, settings: IngestionSet
                 "suggestion_source": "confirmed_header",
             }
         else:
-            detection = detect_header_row(rows, settings["scan_rows"])
+            detection = detect_header_row(rows, settings["scan_rows"], labels)
         center = row if row is not None else detection["suggested_header_row"] or 0
         return {
             **detection,
@@ -127,7 +134,9 @@ def create_ingestion_router(connection_factory: Callable, settings: IngestionSet
         with connection_factory() as connection:
             file, sheet = file_and_sheet(connection, str(file_id), str(sheet_id))
             rows, truncated = read_rows(file, sheet, settings, settings["max_rows"])
-            detection = detect_header_row(rows, settings["scan_rows"])
+            detection = detect_header_row(
+                rows, settings["scan_rows"], header_detection_labels(connection)
+            )
             headers = extract_headers(
                 rows,
                 request["header_row"],

@@ -76,6 +76,16 @@ RetryRequest = TypedDict(
     },
     closed=True,
 )
+VectorRequest = TypedDict(
+    "VectorRequest",
+    {
+        "source_header_id": UUID,
+        "canonical_id": Annotated[str, Field(max_length=80)],
+        "expected_revision": Annotated[int, Field(ge=1)],
+        "occurrence": NotRequired[Annotated[int, Field(strict=True, ge=1, le=9223372036854775807)]],
+    },
+    closed=True,
+)
 ApproveRequest = TypedDict(
     "ApproveRequest",
     {
@@ -375,5 +385,36 @@ def create_sheet_workflow_router(
     ):
         with factory() as connection:
             return change_headers(connection, str(file_id), str(sheet_id), action, request)
+
+    @router.post("/files/{file_id}/sheets/{sheet_id}/vector-target")
+    def vector_target(file_id: UUID, sheet_id: UUID, request: VectorRequest):
+        from app.db.catalogue import lock_catalogue
+        from app.db.mapping_decisions import get_mapping_workspace
+        from app.services.sheet_workflow import require_confirmed
+        from app.services.vector_fields import ensure_vector_target
+
+        with factory() as connection:
+            lock_catalogue(connection, "Shared")
+            require_confirmed(connection, str(file_id), str(sheet_id), request["expected_revision"])
+            workspace = get_mapping_workspace(connection, str(file_id), str(sheet_id))
+            header = next(
+                (
+                    h
+                    for h in workspace["headers"]
+                    if h["source_header_id"] == str(request["source_header_id"])
+                ),
+                None,
+            )
+            if not header or request["canonical_id"] not in {
+                c["canonical_id"] for c in workspace["canonical_columns"]
+            }:
+                raise HTTPException(
+                    422, "Choose a current header and a field from this output schema."
+                )
+            target = ensure_vector_target(
+                connection, request["canonical_id"], header["raw_header"], request.get("occurrence")
+            )
+            connection.commit()
+            return target
 
     return router

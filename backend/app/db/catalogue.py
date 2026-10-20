@@ -9,17 +9,30 @@ from app.services.catalogue import invalid, serialize_snapshot
 
 CANONICAL_SQL = """SELECT canonical_id,canonical_name,description,business_definition,domain,
     default_lob_target_id,
-    data_type,negative_keywords_json,example_values_json,active,is_synthetic,created_at,updated_at
+    field_type,vector_target_template,data_type,negative_keywords_json,example_values_json,active,is_synthetic,created_at,updated_at
     FROM agent_mapper.canonical_columns"""
 LOB_SQL = """SELECT lob_target_id,lob_target_name,lob,entity,state,active,is_synthetic,
     output_schema_id,ordinal_position,output_data_type,
-    created_at,updated_at FROM agent_mapper.lob_targets"""
+    created_at,updated_at,vector_canonical_id,vector_occurrence FROM agent_mapper.lob_targets"""
 
 
 def rows(connection, sql, *parameters):
     cursor = connection.execute(sql, *parameters)
     fields = [column[0] for column in cursor.description]
     return [dict(zip(fields, row, strict=True)) for row in cursor.fetchall()]
+
+
+def header_detection_labels(connection):
+    """Read label clues only; detection does not restrict later mapping choices."""
+    return [
+        item[0]
+        for item in connection.execute(
+            "SELECT canonical_name FROM agent_mapper.canonical_columns WHERE active=1 "
+            "UNION SELECT a.alias_text FROM agent_mapper.canonical_aliases a "
+            "JOIN agent_mapper.canonical_columns c ON c.canonical_id=a.canonical_id "
+            "WHERE a.active=1 AND c.active=1"
+        ).fetchall()
+    ]
 
 
 def lock_catalogue(connection, mode="Exclusive"):
@@ -109,13 +122,13 @@ def list_canonicals(connection, q="", active="all", domain="", data_type="", lob
     return records
 
 
-def snapshot(connection):
+def snapshot(connection, include_instances=False):
     return {
         "canonical_columns": rows(
             connection,
             """SELECT canonical_id,canonical_name,description,
             business_definition,domain,data_type,negative_keywords_json,example_values_json,active,
-            default_lob_target_id,
+            default_lob_target_id,field_type,vector_target_template,
             is_synthetic FROM agent_mapper.canonical_columns""",
         ),
         "aliases": rows(
@@ -126,8 +139,9 @@ def snapshot(connection):
         "lob_targets": rows(
             connection,
             "SELECT lob_target_id,lob_target_name,lob,entity,state,active,"
-            "is_synthetic,output_schema_id,ordinal_position,output_data_type "
-            "FROM agent_mapper.lob_targets",
+            "is_synthetic,output_schema_id,ordinal_position,output_data_type,"
+            "vector_canonical_id,vector_occurrence FROM agent_mapper.lob_targets"
+            + ("" if include_instances else " WHERE vector_canonical_id IS NULL"),
         ),
         "applicability": rows(
             connection,
@@ -242,12 +256,31 @@ def apply_canonical(connection, record):
                 }
             ]
         )
+    if existing:
+        prior = get_record(connection, identifier)
+        if (prior.get("field_type"), prior.get("vector_target_template")) != (
+            record.get("field_type", "scalar"),
+            record.get("vector_target_template"),
+        ) and connection.execute(
+            "SELECT COUNT(*) FROM agent_mapper.lob_targets WHERE vector_canonical_id=?", identifier
+        ).fetchone()[0]:
+            invalid(
+                [
+                    {
+                        "row": 1,
+                        "field": "field_type",
+                        "message": "Instances exist. Create a new field/version to change this.",
+                    }
+                ]
+            )
     fields = (
         "canonical_name",
         "description",
         "business_definition",
         "domain",
         "data_type",
+        "field_type",
+        "vector_target_template",
         "negative_keywords_json",
         "example_values_json",
         "active",
@@ -259,6 +292,8 @@ def apply_canonical(connection, record):
         record["business_definition"],
         record["domain"],
         record["data_type"],
+        record.get("field_type", "scalar"),
+        record.get("vector_target_template"),
         json.dumps(record["negative_keywords"], ensure_ascii=True),
         json.dumps(record["example_values"], ensure_ascii=True),
         record["active"],
@@ -353,6 +388,20 @@ def apply_canonical(connection, record):
 def apply_lob(connection, record):
     identifier = record["lob_target_id"]
     validate_frozen_mapping(record, "lob")
+    if connection.execute(
+        "SELECT COUNT(*) FROM agent_mapper.lob_targets WHERE lob_target_id=? "
+        "AND vector_canonical_id IS NOT NULL",
+        identifier,
+    ).fetchone()[0]:
+        invalid(
+            [
+                {
+                    "row": 1,
+                    "field": "lob_target_id",
+                    "message": "Generated vector targets cannot be edited directly.",
+                }
+            ]
+        )
     previous = rows(
         connection,
         "SELECT lob_target_id FROM agent_mapper.lob_targets WHERE lob_target_id=?",
@@ -415,7 +464,29 @@ def save_records(
                     record["default_lob_target_id"] = prior.get("default_lob_target_id") or (
                         allowed[0] if len(allowed) == 1 and allowed[0] in active_targets else None
                     )
+                if "field_type" not in record:
+                    record["field_type"] = next(
+                        (
+                            p.get("field_type", "scalar")
+                            for p in previous_rows
+                            if p["canonical_id"] == record["canonical_id"]
+                        ),
+                        "scalar",
+                    )
                 default = record.get("default_lob_target_id")
+                if record.get("field_type") == "vector" and not any(
+                    t["lob_target_id"] == default
+                    and t["active"]
+                    and t["lob_target_name"] == record.get("vector_target_template")
+                    for t in target_rows
+                ):
+                    errors.append(
+                        {
+                            "row": row,
+                            "field": "default_lob_target_id",
+                            "message": "Vector default must match its active wildcard template.",
+                        }
+                    )
                 if default and (
                     default not in targets
                     or (
@@ -521,7 +592,9 @@ def validate_frozen_mapping(record, kind):
     valid = expected is not None
     if valid and kind == "canonical":
         valid = (
-            record["canonical_name"] == expected["standardized_col_name"]
+            record.get("field_type", "scalar") == "scalar"
+            and record.get("vector_target_template") is None
+            and record["canonical_name"] == expected["standardized_col_name"]
             and record["data_type"] == expected["data_type"]
             and record["default_lob_target_id"] == expected["lob_target_id"]
             and record["valid_lob_target_ids"] == [expected["lob_target_id"]]

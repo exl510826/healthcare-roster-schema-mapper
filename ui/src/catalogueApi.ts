@@ -6,7 +6,7 @@ export type ManagedColumn = CanonicalColumn & {
   aliases: string[]; abbreviations: string[]; alias_records: Alias[]; valid_lob_target_ids: string[];
 };
 export type Version = { catalogue_version_id: string; version_number: number; snapshot_hash: string; change_summary: string; created_at: string; snapshot_json?: string };
-export type CanonicalInput = Pick<ManagedColumn, 'canonical_id' | 'canonical_name' | 'description' | 'domain' | 'data_type' | 'business_definition' | 'negative_keywords' | 'example_values' | 'valid_lob_target_ids' | 'active' | 'alias_records' | 'default_lob_target_id'>;
+export type CanonicalInput = Pick<ManagedColumn, 'canonical_id' | 'canonical_name' | 'description' | 'domain' | 'data_type' | 'business_definition' | 'negative_keywords' | 'example_values' | 'valid_lob_target_ids' | 'active' | 'alias_records' | 'default_lob_target_id' | 'field_type' | 'vector_target_template'>;
 export type LobInput = Pick<LobTarget, 'lob_target_id' | 'lob_target_name' | 'lob' | 'entity' | 'state' | 'active'>;
 
 export async function catalogueRequest<T>(path: string, options: RequestInit = {}): Promise<T> {

@@ -180,6 +180,9 @@ def process_batched_run(factory, run_id, embed=None, jev=None, qwen=None, one_ba
                             defaults,
                             settings,
                         )
+                        from app.services.vector_fields import resolve_vector_rows
+
+                        row = resolve_vector_rows(connection, [row], list(headers.values()))[0]
                         if (
                             identifier not in current["eligible"]
                             or not current["index"]
