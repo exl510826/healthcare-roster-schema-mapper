@@ -78,7 +78,7 @@ def create_catalogue_router(connection_factory):
                 for record in (
                     db.list_canonicals(connection)
                     if kind == "canonical"
-                    else db.list_lobs(connection)
+                    else [t for t in db.list_lobs(connection) if not t.get("vector_canonical_id")]
                 )
             ]
             version = db.current_version(connection)

@@ -1,9 +1,11 @@
 export type CanonicalColumn = {
   canonical_id: string; canonical_name: string; description: string; domain: string;
+  field_type?: 'scalar' | 'vector'; vector_target_template?: string | null;
   data_type: string; active: boolean; is_synthetic: boolean; created_at: string; updated_at: string;
   default_lob_target_id?: string | null; allowed_lob_target_ids?: string[]; lob_default_warning?: string | null;
 };
 export type LobTarget = {
+  vector_canonical_id?: string | null; vector_occurrence?: number | null;
   output_schema_id?: string | null; ordinal_position?: number | null; output_data_type?: string | null;
   lob_target_id: string; lob_target_name: string; lob: string;
   entity: string | null; state: string | null; active: boolean; is_synthetic: boolean;

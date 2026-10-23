@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Main guide](../AGENT-MAPPER-EXPLAINED.md) · [Table relationships](06-terms-database-memory.md)
 
-Updated 18 October 2026. This describes the current five-page UI and whole-sheet approval. Examples are fictional.
+Updated 20 October 2026. This describes the current five-page UI, header score explanations, and whole-sheet approval. Examples are fictional.
 
 ## The page order
 
@@ -46,7 +46,7 @@ Visible Workspace refreshes about every 10 seconds and when it regains focus. It
 
 ## Header Detection History: select an output and upload
 
-Choose **LOB Output** before uploading. For current Medicaid work, choose Medicaid Provider Demographics V1.
+Choose **LOB Output** before uploading. Choose Medicaid Provider Demographics V1 for the original fixed output, or **V2 — repeating fields** for repeated Specialty/Language columns. Existing uploads keep their selected version.
 
 ```text
 Select V1
@@ -83,6 +83,12 @@ This page contains header actions and **Headers Excel / Headers JSON**. Mapping 
 6. Click **Extract Headers**.
 7. Inspect the extracted columns and their Details.
 8. Click **Save Header**.
+
+Open **Header detection scores and reasons** to see why a row was suggested. The score combines layout, known healthcare labels, active catalogue aliases, and the following records. `Language 1` and `Language_42` are valid labels. Long headers such as `Legal First Name of the Individual Healthcare Practitioner...` also count when they start with a recognizable field name. Instructions such as `Please provide NPI...` do not gain credit simply for mentioning NPI.
+
+Example: the mixed scalar/vector sample now suggests row 1 with score **0.908**, recognizes all 12 labels, and explains the four numbered language columns. Scores rank candidates; they are not probabilities. Ambiguous results still require your explicit choice. A reused saved header shows its saved row without a new score.
+
+The long descriptive-header workbook suggests **row 4**, with score **0.900**. Its reasons include `14 long field descriptions recognized as labels.` Long labels and in-cell line breaks are preserved when you extract them.
 
 For a multi-sheet workbook, choose a **sheet type** when the app cannot infer one from the sheet name. Known names can already have a type.
 
@@ -183,6 +189,8 @@ Save Draft → saved in sheet_mapping_runs.rows_json
 ```
 
 Targets must be allowed for the selected canonical. V1 has one allowed/default target per canonical; general support for alternatives does not invent extra V1 output options.
+
+For a V2 vector, selecting PROVIDER_LANGUAGE or PROVIDER_SPECIALTY also resolves its occurrence. `Language_42` fills `Provider_language_42`; Primary/Secondary/Addl Specialty fill slots 1/2/3. If the label is ambiguous, enter a positive **Vector occurrence** number beside the LOB selector and leave the input, then Save Draft. Two columns using the same concrete vector target block approval and are highlighted. See the [table flow](../DATA-MODEL.md#follow-language-42-through-the-tables).
 
 Choose **NO_VALID_MAPPING** when the column does not belong in the supported output:
 
@@ -299,6 +307,8 @@ The mapping dropdown searches and the catalogue page search serve separate purpo
 | Negative keywords | Words that suggest a conflicting meaning. | A provider field may conflict with member wording. |
 | Example values | Synthetic definition examples. | Fictional identifiers only |
 | Allowed targets / Default target | Permitted output relationship and its default. | NPI |
+| Field kind | Whether the meaning is Scalar or Vector. | PROVIDER_LANGUAGE is Vector in V2. |
+| Vector target template | Wildcard pattern used for numbered output records. | Provider_language_* |
 | Active | Whether available for current choices. | Retired definitions can stay in history. |
 
 Save canonical, target management, activation and imports commit configuration immediately. They are separate from Save Draft on a mapping.
@@ -312,6 +322,8 @@ Catalogue import accepts UTF-8 JSON/CSV, up to 5 MiB and 1–5000 canonical reco
 Catalogue export is editable field/target configuration, not a full database backup or transformed roster. Version history shows saved snapshots/hashes. A meaningful change creates a version; a no-op save need not create another one. There is no normal restore-old-version button.
 
 Catalogue changes can make the current semantic index stale. Settings → Rebuild Index prepares current search vectors. Adding an alias does not by itself approve Tier 3 knowledge.
+
+Creating a numbered vector instance is operational work, so it does not create another catalogue version. Generated instances are not ordinary editable target definitions. Once a vector has instances, its kind/template cannot be redefined in place. V1 structural definitions remain frozen.
 
 ## Settings: reference, models, rules and Tier 3 review
 

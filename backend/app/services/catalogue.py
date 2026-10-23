@@ -18,6 +18,8 @@ CANONICAL_FIELDS = (
     "business_definition",
     "domain",
     "data_type",
+    "field_type",
+    "vector_target_template",
     "aliases",
     "abbreviations",
     "negative_keywords",
@@ -58,7 +60,18 @@ def validate_record(value, kind="canonical", row=1):
     for key in fields:
         item = value.get(key, True if key == "active" else [] if key in LIST_FIELDS else "")
         message = None
-        if key == "default_lob_target_id":
+        if key == "field_type":
+            item = value.get(key, "scalar")
+            if item not in ("scalar", "vector"):
+                message = "Choose scalar or vector."
+        elif key == "vector_target_template":
+            item = value.get(key) or None
+            if item is not None:
+                from app.services.vector_fields import validate_template
+
+                if not validate_template(item):
+                    message = "Use a target template ending in _*, for example Specialty_*."
+        elif key == "default_lob_target_id":
             if item in (None, ""):
                 item = None
             elif not isinstance(item, str) or not re.fullmatch(
@@ -177,6 +190,16 @@ def validate_record(value, kind="canonical", row=1):
                 }
             )
         result["alias_records"] = normalized
+    if kind == "canonical" and (result.get("field_type") == "vector") != bool(
+        result.get("vector_target_template")
+    ):
+        errors.append(
+            {
+                "row": row,
+                "field": "vector_target_template",
+                "message": "Vector fields need a template; scalar fields must not have one.",
+            }
+        )
     if errors:
         invalid(errors)
     if kind == "canonical" and "default_lob_target_id" not in value:

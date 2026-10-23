@@ -49,6 +49,20 @@ it('never accepts an ambiguous header automatically', async () => {
  await userEvent.click(screen.getByRole('button', { name: 'Use suggested row' }));
  expect(screen.getByRole('button', { name: 'Extract Headers' })).toBeEnabled();
 });
+it('explains ranking scores without showing them as probabilities', async () => {
+ vi.mocked(api.getPreview).mockResolvedValue({ ...preview, candidate_scores: [{ row_index: 3, score: 0.9083, reasons: ['4 numbered column labels recognized.', '3 following rows look like records.'] }] });
+ render(<HeaderDetection fileId="file-1" />);
+ await userEvent.click(await screen.findByText('Header detection scores and reasons'));
+ expect(screen.getByText('Row 4: 0.908')).toBeVisible();
+ expect(screen.getByText('4 numbered column labels recognized.')).toBeVisible();
+ expect(screen.getByText(/They are not probabilities/)).toBeVisible();
+});
+it('uses a saved confirmation without inventing a new score', async () => {
+ vi.mocked(api.getPreview).mockResolvedValue({ ...preview, suggestion_source: 'confirmed_header', candidate_scores: [] });
+ render(<HeaderDetection fileId="file-1" />);
+ expect(await screen.findByText(/Reused from the database/)).toBeVisible();
+ expect(screen.queryByText('Header detection scores and reasons')).not.toBeInTheDocument();
+});
 it('keeps extraction unconfirmed until explicit Save Header', async () => {
  render(<HeaderDetection fileId="file-1" />); await screen.findByRole('region', { name: 'Row preview' });
  vi.mocked(api.getFile).mockResolvedValue({ ...file, status: 'parsed', extraction: { state: 'extracted', sheet_id: 'sheet-1', sheet_name: 'Roster', revision: 1, header_row: 3, header_count: 5, mapping_enabled: true, reason: null }, sheets: file.sheets.map(s => ({ ...s, is_selected: s.source_sheet_id === 'sheet-1', selected_header_row: s.source_sheet_id === 'sheet-1' ? 3 : null, current_extraction_revision: s.source_sheet_id === 'sheet-1' ? 1 : 0 })) });

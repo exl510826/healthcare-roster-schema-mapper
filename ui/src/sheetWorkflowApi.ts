@@ -14,6 +14,7 @@ export type SheetCard = {
   mapping: { run_id: string; status: string; mapping_revision: number; metrics?: SheetRun['metrics']; approved_at?: string | null } | null;
 };
 export type BulkRow = {
+  lob_target_name?: string | null;
   source_header_id: string; standardized_col_id: string | null; lob_target_id: string | null;
   status: string; decision_kind: string | null; tier_used: string; reasoning_summary: string;
   processing_status: string; candidates: SemanticRow['candidates']; error?: string | null;

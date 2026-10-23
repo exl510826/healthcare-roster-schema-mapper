@@ -13,7 +13,9 @@
     "test:e2e:phase8": "playwright test --config playwright.phase8.config.ts",
     "test:e2e:cr001": "playwright test --config playwright.cr001.config.ts",
     "test:e2e:cr002": "playwright test --config playwright.cr002.config.ts",
-    "test:e2e:cr002-followup": "playwright test --config playwright.cr002-followup.config.ts"
+    "test:e2e:cr002-followup": "playwright test --config playwright.cr002-followup.config.ts",
+    "test:e2e:vectors": "playwright test --config playwright.vector.config.ts",
+    "test:e2e:headers": "playwright test --config playwright.header.config.ts"
   },
   "dependencies": {
     "bootstrap": "^5.3.8",

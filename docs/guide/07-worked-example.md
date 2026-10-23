@@ -2,7 +2,9 @@
 
 [Guide index](README.md) · [Main guide](../AGENT-MAPPER-EXPLAINED.md)
 
-Updated 18 October 2026. Follow one fictional file and watch which records appear. Model suggestions and scores in explanations are illustrative; the app does not receive an answer key with a normal upload.
+Updated 20 October 2026. Follow one fictional file and watch which records appear. Model suggestions and scores in explanations are illustrative; the app does not receive an answer key with a normal upload.
+
+For the repeating-field version of this journey, select **Medicaid Provider Demographics V2 — repeating fields**, then use the [mixed scalar/vector CSV](../examples/vector-fields/MEDICAID_TX_RMIXVEC01_ExampleClinic_20261020T100000.csv). Its header is row 1. First Name maps to scalar FirstName; Primary/Secondary/Addl Specialty share PROVIDER_SPECIALTY and use Specialty_1/2/3; Language_42 keeps Provider_language_42. Review the expected results in [the vector guide](08-scalar-vector-fields.md). The [data model](../DATA-MODEL.md#follow-language-42-through-the-tables) follows that column through its actual table links.
 
 ## Follow one workbook
 

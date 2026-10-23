@@ -167,6 +167,17 @@ def evaluate_guardrails(proposal, facts, config):
             else "Default LOB target retained.",
         )
     )
+    if canonical.get("field_type") == "vector":
+        check(
+            "vector_target",
+            facts.get("vector_target_valid", False),
+            "Vector fields need a concrete target. Wildcards cannot be approved.",
+        )
+        check(
+            "vector_target_unique",
+            not facts.get("vector_target_duplicate", False),
+            "Two columns use the same vector target. Choose distinct occurrences.",
+        )
     check(
         "duplicate_canonical",
         not facts.get("duplicate", False),

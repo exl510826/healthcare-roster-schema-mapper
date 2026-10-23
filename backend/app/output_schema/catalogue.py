@@ -86,7 +86,7 @@ def schema_details(connection, identifier):
         FROM agent_mapper.lob_targets l
         LEFT JOIN agent_mapper.canonical_columns c ON c.default_lob_target_id=l.lob_target_id
         LEFT JOIN agent_mapper.canonical_transformation_rules t ON t.canonical_id=c.canonical_id
-        WHERE l.output_schema_id=? ORDER BY l.ordinal_position""",
+        WHERE l.output_schema_id=? AND l.vector_canonical_id IS NULL ORDER BY l.ordinal_position""",
         identifier,
     )
     return {**schema, "columns": columns}

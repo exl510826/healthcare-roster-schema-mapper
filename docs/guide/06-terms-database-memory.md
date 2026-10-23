@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Main guide](../AGENT-MAPPER-EXPLAINED.md)
 
-Updated 18 October 2026. Read the page/table map first, then the file hierarchy and the 24 table descriptions. The final appendix lists actual SQL foreign keys for a data engineer who wants the full relationship detail.
+Updated 20 October 2026. Read the page/table map first, then the file hierarchy and the 24 table descriptions. The final appendix lists all 40 current SQL foreign keys. For grouped diagrams, cardinalities, the complete column dictionary, and interactive parent/child highlighting, use the [data model](../DATA-MODEL.md) or [interactive map](../ui/data-model.html).
 
 ## Technical words, translated
 
@@ -32,7 +32,7 @@ Updated 18 October 2026. Read the page/table map first, then the file hierarchy 
 | Workspace: show/refresh progress | `GET /api/sheet-cards` | `source_files`, `source_sheets`, `source_headers`, `sheet_workflows`, `header_confirmations`, `sheet_mapping_runs` | None for status refresh. |
 | Header History: choose output | `GET /api/output-schemas` | `output_schemas` | Browser remembers selection; no new SQL file yet. |
 | Upload | `POST /api/files` | Output definition; prior confirmations for reuse | New `source_files` and `source_sheets`; a successful reuse also writes fresh headers, workflow, confirmation, fingerprint and audit. |
-| Header preview | `GET /api/files/{file}/sheets/{sheet}/preview` | File/sheet/workflow state; original local file | None. |
+| Header preview | `GET /api/files/{file}/sheets/{sheet}/preview` | File/sheet/workflow state; original local file; active canonical names/aliases when scoring is needed | None. |
 | Extract Headers | `POST .../extract` | File/sheet and original local file | `source_headers`, `source_sheets`, `source_files`, `structure_fingerprints`; re-extraction also records audit. |
 | Save Header / Reject / Reopen | `POST .../workflow/confirm`, `/reject`, `/reopen` | Current extraction/workflow | `sheet_workflows`, `audit_events`; Save Header adds a fixed `header_confirmations` record. |
 | Start/resume mapping | `POST .../workflow/runs` | Source, catalogue, memory, index and policy inputs | `sheet_mapping_runs`, `model_call_captures`, `audit_events`; clear model discoveries can also update `tier3_mapping_staging`. |
@@ -335,12 +335,14 @@ Captures begin with migration 014 and the updated worker. Older prompts are not 
 
 | Question | Answer |
 |---|---|
-| Main fields | `canonical_id`, `canonical_name`, `data_type`, `default_lob_target_id` |
+| Main fields | `canonical_id`, `canonical_name`, `data_type`, `default_lob_target_id`, `field_type`, `vector_target_template` |
 | Connected to | Default points to lob_targets; allowed pairs are in canonical_lob_applicability. |
 | Who writes it? | Canonical Columns save/import and controlled setup. |
 | Where do I see its effect? | Canonical dropdowns, Top-K definitions, rule checks and output reference. |
 
 **Example:** PROVIDER_NPI means the provider national identifier. Its default target is NPI; Provider Identifier is only its category.
+
+V2 also stores `PROVIDER_LANGUAGE / vector / Provider_language_*` and `PROVIDER_SPECIALTY / vector / Specialty_*`. These are physical columns in this table. A model chooses the canonical meaning; backend rules select a concrete occurrence. V1 definitions remain scalar.
 
 #### `canonical_aliases`
 
@@ -351,7 +353,7 @@ Captures begin with migration 014 and the updated worker. Older prompts are not 
 | Main fields | `alias_id`, `canonical_id`, `alias_text`, `normalized_alias`, `alias_type`, `active` |
 | Connected to | canonical_columns through canonical_id. |
 | Who writes it? | Canonical editor/import. |
-| Where do I see its effect? | Catalogue search and canonical embedding-document construction. |
+| Where do I see its effect? | Catalogue search, canonical embedding documents, and header-row scoring using active whole labels/field phrases. |
 
 **Example:** NPI 1 and Rendering NPI enrich the NPI definition. Adding an alias alone does not approve a Tier 3 entry.
 
@@ -361,16 +363,20 @@ Captures begin with migration 014 and the updated worker. Older prompts are not 
 
 | Question | Answer |
 |---|---|
-| Main fields | `lob_target_id`, `lob_target_name`, `output_schema_id`, `ordinal_position`, `output_data_type` |
-| Connected to | output_schemas; referenced by canonical defaults, allowed pairs and decisions. |
-| Who writes it? | LOB-target management or versioned setup. |
+| Main fields | `lob_target_id`, `lob_target_name`, `output_schema_id`, `ordinal_position`, `output_data_type`, `vector_canonical_id`, `vector_occurrence` |
+| Connected to | output_schemas; canonical defaults, allowed pairs and decisions; concrete vector instances point back to canonical_columns. |
+| Who writes it? | LOB-target management/versioned setup; vector resolution creates numbered instances when needed. |
 | Where do I see its effect? | Output-target dropdown, Settings output list and mapping reports. |
 
 **Example:** medicaid.v1.NPI names output NPI, belongs to Medicaid V1 and has a configured output order/type.
 
+For vectors, the wildcard definition `Provider_language_*` is the default. Concrete row `Provider_language_42` points to the Language canonical through `vector_canonical_id` and stores `vector_occurrence=42`. The unique pair prevents two target records for the same canonical/slot. Creating a slot does not change the catalogue version or stale the search index. It is not a new canonical, and it does not add a physical SQL column named Provider_language_42.
+
 #### `canonical_lob_applicability`
 
 **Purpose:** The allowed canonical/output combinations.
+
+Scalar alternatives are explicit rows here. Generated vector instances are validated by their owning canonical and occurrence, rather than adding an applicability row for every number.
 
 | Question | Answer |
 |---|---|
@@ -631,6 +637,7 @@ This list was checked against SQL Server schema metadata during this documentati
 | `canonical_transformation_rules.canonical_id` | `canonical_columns.canonical_id` |
 | `header_confirmations.source_sheet_id` | `source_sheets.source_sheet_id` |
 | `lob_targets.output_schema_id` | `output_schemas.output_schema_id` |
+| `lob_targets.vector_canonical_id` | `canonical_columns.canonical_id` |
 | `mapping_decisions.catalogue_version_id` | `catalogue_versions.catalogue_version_id` |
 | `mapping_decisions.lob_target_id` | `lob_targets.lob_target_id` |
 | `mapping_decisions.source_header_id` | `source_headers.source_header_id` |

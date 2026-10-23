@@ -1,6 +1,6 @@
 # Agent-Mapper: a business owner's guide
 
-**Updated 18 October 2026 — includes the current sheet workflow, batched JEV/Qwen calls, header reuse, and separate history pages.**
+**Updated 20 October 2026 — includes improved header scoring, scalar/vector fields, the current sheet workflow, batched JEV/Qwen calls, header reuse, and separate history pages.**
 
 This guide follows one file from upload to approval. It explains what you see, what the backend does, and what SQL stores. All names, IDs and model answers in the examples are made up. Model scores explain behavior; they do not claim measured accuracy.
 
@@ -10,6 +10,7 @@ Start with sections 1–3 for the product and screens. Sections 4–6 explain me
 
 | Question | Read |
 |---|---|
+| Which table connects to which? What are the exact keys? | [Complete data model](DATA-MODEL.md) · [Interactive table map](ui/data-model.html) |
 | What are we building? | [1. The product and its parts](#1-the-product-and-its-parts) |
 | Which page should I use? How does it connect to SQL? | [2. From a page to its tables](#2-from-a-page-to-its-tables) |
 | How does header detection work? What happens to repeat files? | [3. Header detection and reuse](#3-header-detection-and-reuse) |
@@ -165,7 +166,7 @@ A **card is not a database table**. It is a view assembled from several tables. 
 | Workspace: show/refresh progress | `GET /api/sheet-cards` | `source_files`, `source_sheets`, `source_headers`, `sheet_workflows`, `header_confirmations`, `sheet_mapping_runs` | None for status refresh. |
 | Header History: choose output | `GET /api/output-schemas` | `output_schemas` | Browser remembers selection; no new SQL file yet. |
 | Upload | `POST /api/files` | Output definition; prior confirmations for reuse | New `source_files` and `source_sheets`; a successful reuse also writes fresh headers, workflow, confirmation, fingerprint and audit. |
-| Header preview | `GET /api/files/{file}/sheets/{sheet}/preview` | File/sheet/workflow state; original local file | None. |
+| Header preview | `GET /api/files/{file}/sheets/{sheet}/preview` | File/sheet/workflow state; original local file; active canonical names/aliases for scoring | None. |
 | Extract Headers | `POST .../extract` | File/sheet and original local file | `source_headers`, `source_sheets`, `source_files`, `structure_fingerprints`; re-extraction also records audit. |
 | Save Header / Reject / Reopen | `POST .../workflow/confirm`, `/reject`, `/reopen` | Current extraction/workflow | `sheet_workflows`, `audit_events`; Save Header adds a fixed `header_confirmations` record. |
 | Start/resume mapping | `POST .../workflow/runs` | Source, catalogue, memory, index and policy inputs | `sheet_mapping_runs`, `model_call_captures`, `audit_events`; clear model discoveries can also update `tier3_mapping_staging`. |
@@ -265,43 +266,58 @@ You select visible row 3 → backend receives header_row = 2
 
 ### 3.3 How the app scores a likely header row
 
-No JEV or Qwen call is needed for header-row detection. A fixed calculation checks the first 25 rows by default.
+Header detection stays **score-based and local**. It checks the first 25 rows by default. It does not call JEV or Qwen.
 
-| Check | Plain explanation | Why it helps |
-|---|---|---|
-| D: filled-cell share | How much of the table width is filled? | A title often fills only one cell. |
-| T: text share | How many filled cells look like text? | Column labels are usually words. |
-| U: unique-label share | How many labels differ from each other? | A header row usually has several different names. |
-| S: short-text share | Short strings, no digits, not starting with `=`. | Labels are often short words. |
-| F: next-row type difference | Does a label's type differ from the cell below? | `DOB` followed by a date gives useful evidence. |
-
-```text
-score = 0.30D + 0.20T + 0.15U + 0.20S + 0.15F - 0.10(1-U)
+```mermaid
+flowchart TD
+  Saved["Usable saved header confirmation?"] -->|Yes| Reuse["Use its saved row"]
+  Saved -->|No| Check["Score each non-blank candidate row"]
+  Labels["Healthcare labels + active catalogue names/aliases"] --> Check
+  Layout["Filled cells, short labels, unique names"] --> Check
+  Below["Up to 3 non-blank following rows within a 5-row window"] --> Check
+  Check --> Rank["Rank candidates and compare the top two"]
+  Rank --> Person["Show scores/reasons; person can choose another row"]
 ```
 
-For visible row 3 above:
+Each score combines these checks. Shares use filled cells unless stated otherwise.
 
-```text
-D = 4/4 = 1     T = 4/4 = 1
-U = 4/4 = 1     S = 4/4 = 1
-F = 1/4 = .25  (only DOB → date changes primitive type)
-
-score = .30 + .20 + .15 + .20 + .0375 = .8875
-```
-
-Executed with the current detector:
-
-| Row | Score | Result |
+| Check | Contribution | Example |
 |---|---:|---|
-| 3: labels | .8875 | Best candidate. |
-| 4: first data row | .7000 | Lower score. |
-| 5: second data row | .7000 | Lower score. |
-| 1: title | .6625 | Too sparse to win. |
+| Filled positions / table width | +0.20 × share | A title filling 1 of 12 columns gets little help. |
+| Text cells | +0.10 × share | `First Name` is text. |
+| Unique labels | +0.05 × share | Different labels add a small boost; duplicates remain supported. |
+| Label-like text | +0.10 × share | Short labels such as `Language_42`, or recognized long field descriptions. Digits and line breaks are allowed. |
+| Known labels | +0.30 × share | `NPI`, `Medicaid ID`, `Medicare ID`, `SSN`, and configured aliases. |
+| Following rows that resemble records | +0.15 × share of inspected following rows | Aligned values below labels, with a similar filled width and few label-like cells. |
+| Values below text labels | +0.10 × share of candidate cells | `NPI` above a number-like identifier; `DOB` above dates. A majority of the accepted following records must support the pattern. |
+| Cells that already look like values | −0.20 × share | Numbers, dates, booleans, email addresses, and phone/ID-like values. |
+| Instructions, unrecognized long text, or formulas | −0.20 × share | `Please provide NPI...` is an instruction. A recognized field description is not penalized just for being long. |
+
+Scores are clamped to 0–1. The implementation version is `header-evidence-v3`; the built-in label list is `us-healthcare-labels-v2`.
+
+**Whole labels matter.** `Medicaid_ID` and `Medicaid-ID` match `Medicaid ID`. The sentence `Instructions: provide NPI and SSN below` does not receive keyword credit just because it contains NPI and SSN. Active canonical names and aliases are also read from SQL; example values and descriptions are not used as labels. No configuration table or migration is needed for this change.
+
+**Long source headers also work.** For example, `Legal First Name of the Individual Healthcare Practitioner Currently Enrolled...` starts with a recognizable field name. A bounded check allows common qualifiers such as Legal, Primary, Rendering, and Two-Letter, and looks for a known field phrase at the start. It does not search for healthcare keywords anywhere in a paragraph. Leading instructions and early wording such as `must`, `should`, or `please` remain negative evidence. Explicit catalogue aliases can be long, too.
+
+The descriptive-header workbook `MEDICAID_TX_R1203_ExampleCare_20261018T103000.xlsx` has its labels on visible **row 4**. Its checked score is **0.9000**, ahead of **0.4408** for the first data row. Fourteen long field descriptions are recognized, alongside the short Phone label. The original line break in the Date of Birth header is preserved. The extra vendor batch-fingerprint column is still extracted; header detection does not decide whether it has an output mapping.
+
+Numbered labels such as `Language 1`, `Language3` and `Language_42` are compared with `Language`. `Primary`, `Secondary` and `Addl` can qualify a known field such as `Specialty`. This comparison does **not** change the original text, the occurrence number, the standardized column, or the LOB target.
+
+For the four-column example above, the executed results are:
+
+| Visible row | Score | Why |
+|---|---:|---|
+| 3: actual labels | .9500 | Four known labels, two following records, identifier/date patterns below. |
+| 4: first data row | .4250 | No known labels; identifier and date look like values. |
+| 1: title | .3000 | Only one position filled; no known column label. |
+| 5: second data row | .2750 | No records underneath; contains identifier/date values. |
 | 2: blank | — | Ignored. |
 
-“Confident” means best score at least `.80` and a lead of at least `.08`. Here the lead is `.1875`. This is a structural score, not a measured chance that the row is correct.
+The mixed scalar/vector CSV scores **.9083 for row 1**, ahead of .5750 for its first two data rows. All 12 labels are recognized, including four numbered language headers. Leading zeroes in NPI examples remain intact.
 
-If two rows of short text look alike, detection can be ambiguous. Inspect the preview and choose the correct row yourself. A tie favors the earlier row.
+“Confident” still requires a score of at least `.80` and a lead of at least `.08`. These are ranking rules, **not a measured probability**. A tie favors the earlier row but remains ambiguous. Unknown all-text files, competing header rows, sparse labels, and header-only files can still require manual choice.
+
+Open **Header detection scores and reasons** to see what helped or lowered each score. A saved confirmation is shown as reused, with no invented new score. The selected row always controls extraction; the suggestion never overrides a manual choice. Header-label recognition does not mean a column can be mapped to the chosen output schema.
 
 ### 3.4 Extract Headers and Save Header are separate
 
@@ -626,6 +642,8 @@ flowchart LR
 1 vector = 1,024 numbers × 4 bytes = 4,096 bytes
 33 vectors = 135,168 bytes = 132 KiB of vector payload
 ```
+
+This is a V1-only size example. The original V1 plus V2 definitions total 67 canonicals, giving a 268 KiB payload example at the same dimension. Actual indexes follow the active catalogue. Numbered Language/Specialty targets do not each need another embedding, and each file's retrieval remains scoped to its selected output.
 
 That excludes table/index/version overhead and is not the size of the entire database.
 
@@ -1301,6 +1319,8 @@ Source sample values and neighbor lists are stripped from the header objects in 
 
 ## 8. Every table explained
 
+The [complete data model](DATA-MODEL.md) adds grouped relationship diagrams, all **40 actual foreign keys**, optional/required joins, the full column dictionary, and a Language_42 record journey. The [interactive map](ui/data-model.html) lets you select a table and highlight its parents and children. Both distinguish SQL-enforced links from IDs stored inside JSON.
+
 The current `agent_mapper` schema contains **24 tables**. A database schema is a named container for related tables; here the database is `agent_parser` and the container is `agent_mapper`.
 
 Each entry below names the stored record, its links, its writers and its visible use. A table can matter even when it has no editing page.
@@ -1535,7 +1555,7 @@ Captures begin with migration 014 and the updated worker. Older prompts are not 
 
 | Question | Answer |
 |---|---|
-| Main fields | `canonical_id`, `canonical_name`, `data_type`, `default_lob_target_id` |
+| Main fields | `canonical_id`, `canonical_name`, `data_type`, `default_lob_target_id`, `field_type`, `vector_target_template` |
 | Connected to | Default points to lob_targets; allowed pairs are in canonical_lob_applicability. |
 | Who writes it? | Canonical Columns save/import and controlled setup. |
 | Where do I see its effect? | Canonical dropdowns, Top-K definitions, rule checks and output reference. |
@@ -1551,7 +1571,7 @@ Captures begin with migration 014 and the updated worker. Older prompts are not 
 | Main fields | `alias_id`, `canonical_id`, `alias_text`, `normalized_alias`, `alias_type`, `active` |
 | Connected to | canonical_columns through canonical_id. |
 | Who writes it? | Canonical editor/import. |
-| Where do I see its effect? | Catalogue search and canonical embedding-document construction. |
+| Where do I see its effect? | Catalogue search, canonical embedding documents, and active label evidence for header-row scoring. |
 
 **Example:** NPI 1 and Rendering NPI enrich the NPI definition. Adding an alias alone does not approve a Tier 3 entry.
 
@@ -1561,9 +1581,9 @@ Captures begin with migration 014 and the updated worker. Older prompts are not 
 
 | Question | Answer |
 |---|---|
-| Main fields | `lob_target_id`, `lob_target_name`, `output_schema_id`, `ordinal_position`, `output_data_type` |
-| Connected to | output_schemas; referenced by canonical defaults, allowed pairs and decisions. |
-| Who writes it? | LOB-target management or versioned setup. |
+| Main fields | `lob_target_id`, `lob_target_name`, `output_schema_id`, `ordinal_position`, `output_data_type`, `vector_canonical_id`, `vector_occurrence` |
+| Connected to | output_schemas; canonical defaults, allowed pairs and decisions; concrete vector instances also point to canonical_columns. |
+| Who writes it? | LOB-target management/versioned setup; occurrence resolution creates concrete vector targets. |
 | Where do I see its effect? | Output-target dropdown, Settings output list and mapping reports. |
 
 **Example:** medicaid.v1.NPI names output NPI, belongs to Medicaid V1 and has a configured output order/type.
@@ -2188,3 +2208,14 @@ Tests used `agent_parser_cr001_test`. All existing working business records kept
 ### Verified results for approval explanations
 
 The later UI-only update passed **119 UI tests and 13 Chromium journeys**, plus TypeScript and the production build. Tests covered exact duplicate names, affected-row highlights, hidden columns, direct Details links, saved warning reasons, stale/loading/failed validation and informational warnings. The backend did not change. Browser SQL/provider fixtures stayed in `agent_parser_cr001_test`; all 24 working table fingerprints matched the pre-implementation snapshot and no working/test file or header IDs overlapped. Your existing approved mapping was preserved.
+
+
+## Scalar and vector fields: V2 extension
+
+V1 keeps its original 33 flat pairs. Select **Medicaid Provider Demographics V2 — repeating fields** for new files that need repeated Specialty or Language columns. V2 has 32 scalar meanings and two vector meanings. A vector canonical can repeat, while its concrete output target must differ: Primary/Secondary/Addl Specialty → `Specialty_1`, `Specialty_2`, `Specialty_3`; Language42 → `Provider_language_42`.
+
+`Specialty_*` and `Provider_language_*` are templates. The backend creates concrete targets only when needed, with no predefined slot count. It preserves explicit gaps, asks for an occurrence when the header is ambiguous, and blocks two columns using the same vector target. Ordinary upload/storage limits still apply. Templates are versioned configuration; instances are operational records and do not stale the search index. Existing uploads and approved snapshots stay on their original output version.
+
+See [the examples and table-flow guide for scalar/vector fields](guide/08-scalar-vector-fields.md).
+
+In SQL, `canonical_columns.field_type` stores scalar/vector classification and `vector_target_template` stores the wildcard. A concrete `lob_targets` row stores its owner in `vector_canonical_id` and its number in `vector_occurrence`. The unique owner/number pair prevents duplicate instance records. The canonical's default points to the wildcard definition, while final mappings point to a numbered instance. Resolving a slot can create a target before approval, but does not create approved memory, change the catalogue version, or add a physical SQL column. Scalar allowed alternatives remain explicit applicability rows; vector instances are validated by their owner and number.

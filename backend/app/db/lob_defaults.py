@@ -4,7 +4,16 @@ from app.db.catalogue import list_canonicals, list_lobs
 def resolve_default(column, targets):
     active = {item["lob_target_id"] for item in targets if item["active"]}
     configured = set(column.get("valid_lob_target_ids", []))
-    allowed = sorted(active & configured if configured else active)
+    allowed = sorted(
+        (active & configured if configured else active)
+        | {
+            t["lob_target_id"]
+            for t in targets
+            if column.get("field_type") == "vector"
+            and t["active"]
+            and t.get("vector_canonical_id") == column.get("canonical_id")
+        }
+    )
     default = column.get("default_lob_target_id")
     valid = bool(column.get("active") and default and default in allowed)
     return {

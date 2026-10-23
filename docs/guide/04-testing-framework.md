@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Main guide](../AGENT-MAPPER-EXPLAINED.md) · [Backend working](03-backend-working.md)
 
-Updated 18 October 2026. This document explains the existing tests and how to run them away from the working database. The documentation update itself does not run SQL-mutating tests or paid models.
+Updated 20 October 2026. This document explains the existing tests and how to run them away from the working database. Documentation verification reads schema metadata and checks links/diagrams; it does not run SQL-mutating tests or paid models.
 
 ## One feature needs several kinds of checks
 
@@ -329,6 +329,24 @@ A high cosine or raw confidence score is not measured accuracy. Enough independe
 - [Isolated follow-up launcher](../../scripts/start-cr002-followup-tests.ps1).
 
 [Next: AI usage](05-ai-usage.md)
+
+## Header detection scoring checks
+
+The header tests cover the actual mixed scalar/vector CSV, NPI/Medicaid/Medicare/SSN labels, numbered languages, custom catalogue aliases, instruction/title rows, leading-zero identifiers, all-text ambiguity, repeated labels, blank columns, scan bounds, and saved-confirmation priority. The long-header regression fixture contains only the reported header text; its provider records are invented separately. Tests distinguish descriptive field names from full-width instructions and preserve in-cell line breaks.
+
+```powershell
+# Backend ranking/API checks; these use no real database.
+cd D:\Mapper\backend
+uv run pytest tests/test_header_detection.py tests/test_ingestion.py -q
+
+# Real Chromium + backend + the guarded test SQL database.
+cd D:\Mapper\ui
+npm run test:e2e:headers
+```
+
+The browser command refuses an existing test server, checks `X-Mapper-Test-Database=agent_parser_cr001_test` before uploading, and uses the existing local-only test launcher. It tests desktop/mobile score explanations, manual row overrides, extraction, confirmation reuse, and separate IDs for duplicate/blank columns. It never sends a paid model request. Evidence is saved under `.local/header-detection/`.
+
+For repeating fields, `test_vector_fields.py` checks occurrence parsing and guardrails; `test_vector_fields_sql.py` checks real SQL instances/concurrency using the test database; `npm run test:e2e:vectors` checks the actual dropdown/occurrence/save/approval flow. Business vector fields are separate from embedding-vector tests. The [data model](../DATA-MODEL.md) explains the tables each layer touches.
 
 
 ## Mapping refinements: what was checked

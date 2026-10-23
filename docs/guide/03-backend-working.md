@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Main guide](../AGENT-MAPPER-EXPLAINED.md) · [Every table and its UI use](06-terms-database-memory.md)
 
-Updated 18 October 2026. The current workflow saves drafts per sheet and approves the whole sheet together. Short IDs below explain relationships; real file/sheet/run IDs are UUIDs.
+Updated 20 October 2026. The current workflow saves drafts per sheet and approves the whole sheet together. Short IDs below explain relationships; real file/sheet/run IDs are UUIDs.
 
 ## The backend's job
 
@@ -80,6 +80,10 @@ Let `S = /api/files/{file}/sheets/{sheet}`.
 | `POST S/workflow/confirm` | Check current extraction/row/type and expected state. | Fixed header snapshot, workflow pointer and audit. |
 | `POST S/workflow/reject` | Require a reason; reject this sheet. | Rejection state; confirmation gate cleared; audit. |
 | `POST S/workflow/reopen` | Require a reason; reopen this sheet. | Rejection cleared; confirmation must be valid again; audit. |
+
+Unconfirmed preview/extraction uses `header-evidence-v3`. It combines layout scores with whole-label matches from a versioned healthcare list and active canonical names/aliases. Long source headers can also match a field phrase at the start, after common qualifiers such as Legal or Primary. Instructions and unrecognized prose remain negative evidence; length alone no longer rejects a recognized header. This reads the catalogue; it does not insert mappings or call models. Comparison keys never overwrite raw headers, line breaks, or vector occurrence numbers.
+
+The preview returns each candidate's score, readable reasons, weighted components, and the scoring/list version. Following-record checks inspect at most three non-blank rows within the next five rows. A best score below 0.80 or a lead below 0.08 stays ambiguous. Saved confirmations retain priority. No new tables or migrations were added.
 
 Example confirmation request:
 
@@ -394,6 +398,14 @@ sequenceDiagram
 **Example:** A has nine uncertain columns and B has one. After each provider batch A moves behind waiting files. A slow Qwen batch can occupy its turn until the deadline; it cannot hold the queue indefinitely. B advances without leaving its browser tab open. There is still one active inference worker, so simultaneous Qwen calls do not compete for local memory.
 
 The deadline includes the Qwen call, and the HTTP connection closes on cancellation. The app does not start a second inference thread and leave the first running. A timed-out column stays editable; use **Retry unresolved AI** or its row's **Retry AI** only when you want another attempt. Human approval remains required. After an application interruption, a request with an unknown outcome is not silently repeated.
+
+## Vector occurrence API and table changes
+
+`POST /api/files/{file}/sheets/{sheet}/vector-target` receives `source_header_id`, `canonical_id`, `expected_revision`, and optionally `occurrence`. The backend checks the current saved header extraction and the vector's output scope. If the number is omitted, it reads it from the original header; ambiguous cues require review.
+
+The backend reads `canonical_columns.field_type`, `vector_target_template`, and its default wildcard target. It looks up or creates a concrete `lob_targets` instance with `vector_canonical_id` and `vector_occurrence`. A per-slot transaction lock and unique owner/number index prevent duplicate instance records. This endpoint returns the target; Save Draft or a classification checkpoint stores the row's choice in `sheet_mapping_runs.rows_json`. It does not approve the sheet.
+
+Runtime instances are excluded from catalogue snapshot hashes/import/export, so creating a numbered target does not change the catalogue version or stale the search index. Changes to the vector definition itself are catalogue changes. Generated instances cannot be edited as ordinary definitions, and a vector with instances cannot have its kind/template redefined in place. [See the data model](../DATA-MODEL.md).
 
 ## Saved model call API
 

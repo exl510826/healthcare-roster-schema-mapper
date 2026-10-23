@@ -48,7 +48,13 @@ def usable(entry, catalogue):
         and canonical["active"]
         and lob
         and lob["active"]
-        and (not allowed or lob["lob_target_id"] in allowed)
+        and (
+            not allowed
+            or lob["lob_target_id"] in allowed
+            or canonical.get("field_type") == "vector"
+            and lob.get("vector_canonical_id") == canonical["canonical_id"]
+        )
+        and (canonical.get("field_type") != "vector" or bool(lob.get("vector_occurrence")))
     )
 
 

@@ -25,6 +25,8 @@ LobTarget = TypedDict(
         "lob_target_id": str,
         "lob_target_name": str,
         "output_schema_id": NotRequired[str | None],
+        "vector_canonical_id": NotRequired[str | None],
+        "vector_occurrence": NotRequired[int | None],
         "ordinal_position": NotRequired[int | None],
         "output_data_type": NotRequired[str | None],
         "lob": str,

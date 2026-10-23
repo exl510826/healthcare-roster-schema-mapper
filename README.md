@@ -13,7 +13,7 @@ Healthcare providers send the same information under different names: `Rendering
 | Surname | PROVIDER_LAST_NAME | LastName |
 | Internal Comment | No valid mapping, if the operator confirms | — |
 
-The current implementation supports **Medicaid Provider Demographics V1**, with **33 defined output fields**. A person reviews and approves each sheet's mapping before export. The result is a mapping report in Excel or JSON; transforming all source data rows into a new roster is outside the current scope.
+The current implementation supports **Medicaid Provider Demographics V1**, with **33 defined output fields**. **V2** adds repeating Specialty and Language fields using numbered targets such as `Specialty_2` and `Provider_language_42`; V1 remains available. A person reviews and approves each sheet's mapping before export. The result is a mapping report in Excel or JSON; transforming all source data rows into a new roster is outside the current scope.
 
 ## What we are building
 
@@ -194,6 +194,8 @@ Restart the backend after configuration changes. JEV handles unresolved columns 
 Local startup logs are in `.local/backend.stderr.log` and `.local/frontend.stderr.log`.
 
 ## Go deeper
+
+- [Scalar/vector examples and V2 setup](docs/guide/08-scalar-vector-fields.md): repeating fields, wildcard templates, and automatic occurrence selection.
 
 - [Complete application explanation](docs/AGENT-MAPPER-EXPLAINED.md): architecture, tiers, vectors, AI examples, and every table.
 - [Visual database walkthrough](docs/ui/backend-tables-walkthrough.html): download and open the HTML file to follow records through all 24 tables.
