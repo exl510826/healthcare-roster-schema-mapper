@@ -1,6 +1,6 @@
 # Agent-Mapper documentation
 
-Updated 20 October 2026 for header scoring (including long descriptions), scalar/vector fields, the current sheet workflow, sample-aware prompts, searchable dropdowns, selective AI retry, routing evidence, approval diagnostics, Qwen deadlines and saved model-call popups.
+Updated 25 October 2026 for header scoring (including long descriptions), scalar/vector fields, the current sheet workflow, sample-aware prompts, searchable dropdowns, selective AI retry, routing evidence, approval diagnostics, Qwen deadlines and saved model-call popups.
 
 Start with **[AGENT-MAPPER-EXPLAINED.md](../AGENT-MAPPER-EXPLAINED.md)** if you want one complete document. It includes the architecture, current pages, header detection, memory tiers, vectors/cosine, JEV/Qwen requests and responses, all **24 database tables**, UI/table connections and a SQL walkthrough.
 
@@ -8,9 +8,13 @@ Start with **[AGENT-MAPPER-EXPLAINED.md](../AGENT-MAPPER-EXPLAINED.md)** if you 
 
 **Data model:** [Read the model and diagrams](../DATA-MODEL.md), or [open the interactive table map](../ui/data-model.html). It covers all 24 tables, all 40 SQL foreign keys, the fields used to join them, and the separate links inside JSON. Click a table in the interactive map to highlight its parents and children.
 
+**Header detection, step by step:** [Open the HTML explanation](../ui/header-detection-explained.html). It explains all nine scoring checks, the regex and dictionary rules, the complete 0.9500 example, and ten selectable scenarios verified against the Python code.
+
 Use the smaller guides when you want one topic at a time.
 
 New: [Scalar and vector fields](08-scalar-vector-fields.md) explains the V2 wildcard targets, named Specialty positions, unlimited configured slot counts, and duplicate checks.
+
+**New candidate search:** [BM25 + header-only cosine + RRF](09-hybrid-candidate-search.md). Explains window 10 versus final Top-5, clearer definitions, scores and SQL/UI flow.
 
 ## Suggested reading order
 

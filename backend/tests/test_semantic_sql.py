@@ -113,6 +113,9 @@ def test_retrieval_is_readonly_selection_provenance_is_system_owned(semantic):
     row = first["rows"][0]
     assert row["retrieval_status"] == "semantic_retrieved"
     assert len(row["candidates"]) == 5
+    assert all(c["retrieval_method"] == "bm25-cosine-rrf-v1" for c in row["candidates"])
+    assert all(c["retrieval_window"] == 10 for c in row["candidates"])
+    assert all(c["rrf_score"] > 0 for c in row["candidates"])
     assert check(client.get(scope + "/mapping"))["decisions"] == []
     chosen = next(
         candidate
@@ -157,6 +160,7 @@ def test_retrieval_is_readonly_selection_provenance_is_system_owned(semantic):
         "similarity_score": chosen["similarity_score"],
     }
     assert all(saved["provenance_json"][key] == value for key, value in expected_provenance.items())
+    assert saved["provenance_json"]["retrieval_evidence"]["rrf_score"] == chosen["rrf_score"]
     with connection_factory() as connection:
         assert (
             connection.execute(

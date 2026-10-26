@@ -4,6 +4,12 @@
 
 Updated 20 October 2026. This describes the current five-page UI, header score explanations, and whole-sheet approval. Examples are fictional.
 
+## Candidate search update — 25 October 2026
+
+Top-K shows **Hybrid rank**, a separate **Cosine** score, BM25/cosine positions and RRF score. Hover over a candidate for more evidence. Settings shows **Window per search: 10** and **Final Top-K: 5** by default. JEV/Qwen stars still show advice; old saved runs keep their original labels.
+
+[Examples, window 10 and table flow](09-hybrid-candidate-search.md).
+
 ## The page order
 
 ```mermaid

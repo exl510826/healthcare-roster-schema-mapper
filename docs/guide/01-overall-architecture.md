@@ -4,6 +4,12 @@
 
 Updated 20 October 2026. Start here for the product, its pages, the backend and the way reviewed work becomes reusable. All examples are fictional.
 
+## Candidate search update — 25 October 2026
+
+Candidate search now combines BM25 word search and header-only cosine over the same allowed fields, best 10 each. RRF merges their positions and keeps final Top-5 for JEV/Qwen. Memory tiers and human approval retain their existing roles.
+
+[Examples, window 10 and table flow](09-hybrid-candidate-search.md).
+
 ## The product and its parts
 
 ### What the application gives you
@@ -98,7 +104,7 @@ flowchart TD
   Start --> Memory["Check reviewed memory: tiers 0–3"]
   Memory -->|Matched| Draft["Saved mapping draft"]
   Memory -->|Conflict or unsafe header| Manual["Human resolves the row"]
-  Memory -->|No answer| Search["Local Top-K search"]
+  Memory -->|No answer| Search["BM25 + header cosine → RRF → Top-5"]
   Search --> JEV["JEV batches"]
   JEV -->|Clear answer| Draft
   JEV -->|Uncertain or unavailable| Qwen["Qwen batches for unresolved columns"]

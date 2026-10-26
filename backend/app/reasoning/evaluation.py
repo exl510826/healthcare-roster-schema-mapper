@@ -9,9 +9,10 @@ from app.db.catalogue import lock_catalogue, rows
 from app.reasoning.decision import decide_header
 from app.reasoning.routing import escalation_reason
 from app.semantic.embeddings import embed_texts
+from app.semantic.evaluation import evaluation_scopes
+from app.semantic.hybrid import hybrid_top_k
 from app.semantic.index import load_index
 from app.semantic.query_context import build_query_context
-from app.semantic.similarity import cosine_top_k
 
 
 def ratio(numerator, denominator):
@@ -143,7 +144,8 @@ def evaluate_phase8(
                 connection,
                 """SELECT d.standardized_col_id,
             h.raw_header,h.normalized_header,h.inferred_data_type,h.neighbor_headers_json,
-            f.lob,f.state,f.roster_id,f.provider_name FROM agent_mapper.mapping_decisions d
+            f.lob,f.state,f.roster_id,f.provider_name,f.output_schema_id
+            FROM agent_mapper.mapping_decisions d
             JOIN agent_mapper.source_headers h ON h.source_header_id=d.source_header_id
             JOIN agent_mapper.source_sheets s ON s.source_sheet_id=h.source_sheet_id
             JOIN agent_mapper.source_files f ON f.source_file_id=s.source_file_id
@@ -151,9 +153,11 @@ def evaluate_phase8(
                 key["mapping_decision_id"],
             )
         ]
-    metadata = {item["canonical_id"]: item for item in columns}
+        scopes = evaluation_scopes(connection, columns, labels)
     records = []
     for label in labels:
+        scoped = scopes[label.get("output_schema_id")]
+        metadata = {item["canonical_id"]: item for item in scoped}
         if (
             label["standardized_col_id"] is not None
             and label["standardized_col_id"] not in metadata
@@ -162,7 +166,7 @@ def evaluate_phase8(
         start = time.perf_counter()
         header = {**label, "neighbor_headers": json.loads(label["neighbor_headers_json"])}
         query = invoke([build_query_context(header, label)], semantic_settings)[0]
-        ranked = cosine_top_k(query, vectors, semantic_settings["top_k"])
+        ranked = hybrid_top_k(query, header, scoped, vectors, semantic_settings["top_k"])
         candidates = [{**metadata[item["canonical_id"]], **item} for item in ranked]
         retrieval_ms = (time.perf_counter() - start) * 1000
         # One paid JEV response. Strictest policy obtains local Qwen only where needed

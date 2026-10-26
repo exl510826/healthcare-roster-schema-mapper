@@ -142,6 +142,10 @@ def apply_scripts(connection, directory: Path, kind: str) -> list[str]:
             from app.output_schema.vectors import seed_vector_catalogue
 
             seed_vector_catalogue(connection)
+        if "016_hybrid_retrieval.sql" in pending:
+            from app.semantic.meanings import apply_meanings
+
+            apply_meanings(connection)
         if kind == "seed" and pending:
             if (
                 connection.execute(

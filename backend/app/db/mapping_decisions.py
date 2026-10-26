@@ -392,6 +392,7 @@ def save_mapping_decisions(
                         "semantic_index_version_id": row["semantic_index_version_id"],
                         "candidate_rank": candidate["rank"],
                         "similarity_score": candidate["similarity_score"],
+                        "retrieval_evidence": candidate,
                     },
                 )
             elif (

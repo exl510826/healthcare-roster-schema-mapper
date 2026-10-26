@@ -20,6 +20,7 @@ from app.reasoning.decision import decide_header
 from app.reasoning.provenance import build_ai_provenance, digest
 from app.reasoning.service import input_identity
 from app.semantic.config import load_semantic_settings
+from app.semantic.hybrid import retrieval_evidence
 from app.semantic.retrieval import prepare_retrieval, retrieve_prepared
 from app.services.sheet_workflow import encode, require_confirmed, sheet_lock
 
@@ -487,6 +488,10 @@ def _process_run_single(factory, run_id, embed, jev, qwen):
             provenance = build_ai_provenance(
                 result, settings, retrieval["semantic_index_version_id"]
             )
+            provenance["retrieval_evidence"] = [
+                {"canonical_id": c["canonical_id"], "rank": c["rank"], **retrieval_evidence(c)}
+                for c in retrieval["candidates"]
+            ]
             provenance.update(
                 qwen_attempt_count=(result.get("qwen") or {}).get("attempt_count", 0),
                 qwen_status=(result.get("qwen") or {}).get("status"),

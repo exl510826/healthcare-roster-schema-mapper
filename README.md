@@ -21,7 +21,7 @@ A local-first workspace that makes repeated roster onboarding faster, while keep
 
 - **Confirm the right headers.** Upload Excel or CSV, inspect the sheet, and save the header row. Identical files can reuse a previous valid header confirmation.
 - **Reuse approved knowledge.** Check previous layouts, roster-specific decisions, similar rosters, and a reviewed shared dictionary before using AI.
-- **Get help with unfamiliar columns.** Find likely standard fields using semantic search, ask JEV in batches, then send unresolved columns to local Qwen.
+- **Get help with unfamiliar columns.** Combine word search (BM25) and header-only cosine using RRF: best 10 per search, final Top-5. Ask JEV in batches, then send unresolved columns to local Qwen.
 - **Review with evidence.** Search mapping dropdowns, inspect candidate scores and model requests/responses, retry unresolved columns, and see exactly what blocks approval.
 - **Keep a record.** Save drafts, preserve older revisions, track approvals, and export the approved mapping.
 
@@ -107,7 +107,7 @@ npm.cmd ci
 Set-Location ..
 ```
 
-The migration command creates or updates the `agent_mapper` tables and installs the **33-field V1 catalogue**. It does not create sample uploads or approved test mappings. There is no need to run demo reset, certification, or legacy seed commands to start using the app.
+The migration command creates or updates the `agent_mapper` tables and installs **V1 (33 fields)** and **V2 (34 fields, including repeating Language/Specialty)** with their business definitions. It does not create sample uploads or approved test mappings. There is no need to run demo reset, certification, or legacy seed commands to start using the app.
 
 ### 5. Prepare local suggestions
 

@@ -7,7 +7,13 @@ from fastapi import HTTPException
 
 from app.db.catalogue import current_version, list_canonicals, lock_catalogue, rows
 from app.semantic import embeddings
-from app.semantic.config import DOCUMENT_VERSION, INSTRUCTION_VERSION
+from app.semantic.config import (
+    DOCUMENT_VERSION,
+    INSTRUCTION_VERSION,
+    RETRIEVAL_VERSION,
+    RETRIEVAL_WINDOW,
+    RRF_CONSTANT,
+)
 from app.semantic.documents import build_canonical_document, content_hash
 from app.semantic.similarity import deserialize_vector, serialize_vector
 
@@ -81,6 +87,10 @@ def index_status(connection, settings):
         "embedding_model_revision": settings["revision"],
         "embedding_dimension": settings["dimension"],
         "top_k": settings["top_k"],
+        "retrieval_method": RETRIEVAL_VERSION,
+        "retrieval_window": RETRIEVAL_WINDOW,
+        "rrf_constant": RRF_CONSTANT,
+        "query_mode": "header_only",
         "message": index.get("status_detail")
         if index
         else "Rebuild the semantic index to enable candidates.",

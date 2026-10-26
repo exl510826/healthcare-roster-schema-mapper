@@ -4,6 +4,12 @@
 
 Updated 20 October 2026. The current workflow saves drafts per sheet and approves the whole sheet together. Short IDs below explain relationships; real file/sheet/run IDs are UUIDs.
 
+## Candidate search update — 25 October 2026
+
+After a true memory miss, both searches use only the selected output schema. The backend embeds only the header, computes cosine and BM25, keeps best 10 per branch, and uses RRF to produce final Top-5. A BM25 word index is built once per retrieval batch. Candidate JSON/provenance preserves raw scores, positions, contribution flags, method, window and RRF constant.
+
+[Examples, window 10 and table flow](09-hybrid-candidate-search.md).
+
 ## The backend's job
 
 The browser says what the person wants. The Python backend checks whether that action is valid, reads/writes SQL, and coordinates local files and models.
@@ -153,7 +159,7 @@ Requests record run configuration without keys. `rows_json` holds results per he
 
 An unknown in-flight result after interruption is marked for review rather than silently repeated. Completed rows remain available. A saved JEV checkpoint can continue at Qwen without another JEV call.
 
-Default maximums are 4 questions per JEV request and 3 unresolved headers per Qwen request. Local embeddings are also batched, while cosine Top-K is still calculated separately for each source header. The [AI guide](05-ai-usage.md) shows actual prompt/response shapes.
+Default maximums are 4 questions per JEV request and 3 unresolved headers per Qwen request. Local embeddings are batched. Each header then gets its own cosine and BM25 rankings, RRF merge and final Top-5. The [AI guide](05-ai-usage.md) shows actual prompt/response shapes.
 
 Before accepting/staging model evidence, the backend rechecks relevant source, memory, catalogue/index freshness. During final approval it checks current evidence again. A long-running result is not permanent authority to save a stale mapping.
 

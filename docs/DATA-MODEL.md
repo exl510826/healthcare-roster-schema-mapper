@@ -7,6 +7,12 @@ Database: `agent_parser`. Schema: `agent_mapper`. **24 tables, 40 foreign keys.*
 
 Start with the flow below. The grouped diagrams explain the main relationships. The final sections contain every foreign key and every physical column, so you can look up details without reading the whole reference.
 
+## Candidate search update — 25 October 2026
+
+Hybrid search adds no table or foreign key. `canonical_columns` supplies clearer meanings; `canonical_aliases` supplies alternate words. Output/applicability tables scope both searches. `canonical_embeddings` and `semantic_index_versions` supply compatible vectors. BM25/RRF run in Python. `sheet_mapping_runs.rows_json` saves branch ranks/scores, RRF and method; `mapping_decisions.provenance_json` retains evidence on approval. Query/index identity is `v3-header-rrf10`. Migration 016 records meanings/catalogue changes; rebuild stores compatible canonical vectors.
+
+[Examples, window 10 and table flow](guide/09-hybrid-candidate-search.md).
+
 ## What one upload becomes
 
 ```mermaid

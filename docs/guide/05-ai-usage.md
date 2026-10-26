@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Main guide](../AGENT-MAPPER-EXPLAINED.md)
 
-Updated 20 October 2026. This guide includes the current batch prompts and request shapes, worked cosine calculations, actual SQL vector storage, and illustrative model responses. Prompt examples are generated from the real builders; no model call was needed to write them.
+Updated 25 October 2026. This guide includes the current batch prompts and request shapes, worked cosine calculations, actual SQL vector storage, and illustrative model responses. Prompt examples are generated from the real builders; no model call was needed to write them.
 
 ## Who chooses the vector slot?
 
@@ -42,7 +42,7 @@ There are two inputs:
 | Input | Built from | Stored as a vector? |
 |---|---|---|
 | Canonical document | Name, domain, description, business definition, type, aliases, abbreviations. | Yes, in `canonical_embeddings`. |
-| Source query | Raw/cleaned header, type, neighbors, LOB/state/provider/roster context; source wording is emphasized. | Computed for retrieval; not stored as a per-upload vector in that table. |
+| Source query | Only the raw header (normalized spelling as fallback) plus a fixed task instruction. Context and masked samples go separately to decision models. | Computed for retrieval; not stored as a per-upload vector in that table. |
 
 Full source rows and sample values are excluded from these prompt builders. Negative keywords and example values are excluded from the canonical embedding document; negative keywords still have separate rule/Qwen uses.
 
@@ -51,29 +51,19 @@ Actual document/query examples generated from the current functions:
 ```text
 Canonical column: PROVIDER_NPI
 Domain: Provider Identifier
-Description: Provider national identifier.
-Business definition: The provider national identifier, not the Medicaid enrollment ID.
+Description: National Provider Identifier (NPI), the nationwide identifier for an individual or organization healthcare provider. Distinct from a state Medicaid enrollment identifier or taxpayer ID.
+Business definition: National Provider Identifier (NPI), the nationwide identifier for an individual or organization healthcare provider. Distinct from a state Medicaid enrollment identifier or taxpayer ID.
 Data type: string
-Aliases: NPI 1, Rendering NPI
-Abbreviations: NPI
+Aliases: Individual NPI, NPI, NPI 1, NPI Type 1, NPI1, National Provider Identifier, Provider NPI, Rendering NPI, Type 1 NPI
+Abbreviations:
 ```
 
 ```text
 Instruct: Retrieve the canonical healthcare roster column that best represents the source column and its context.
-Query: Source header: Rendering NPI
-Normalized header: rendering npi
-Inferred datatype: string
-Left neighbor:
-Right neighbor: Given Name
-LOB: MEDICAID
-State: TX
-Provider: ExampleCare
-Roster ID: R1001
-Primary column concept: Rendering NPI
-Source field to map: Rendering NPI
+Query: Rendering NPI
 ```
 
-The query instruction version is `v2-source-priority`. Its repeated primary-source lines help the real column label keep priority over neighboring or filename context.
+Query/index identity is `v3-header-rrf10`. Only the source header follows `Query:`. Neighbors, filename, metadata, type and samples do not affect the search query. JEV/Qwen still receive their separate context and masked samples.
 
 ### First compare two-number vectors
 
@@ -154,33 +144,40 @@ A hexadecimal value in SSMS is expected. SQL stores the bytes; it does not decod
 ### How Top-K is produced
 
 ```mermaid
-sequenceDiagram
-  participant Backend
-  participant SQL
-  participant Embed as Local embedding model
-  participant NumPy
-  Backend->>SQL: Load compatible ready index and catalogue vectors
-  SQL-->>Backend: Binary vectors and field IDs
-  Backend->>Backend: Decode and validate vectors
-  Backend->>Embed: Embed unresolved source queries in a local batch
-  Embed-->>Backend: One query vector per source header
-  Backend->>NumPy: Compare each query with eligible catalogue vectors
-  NumPy-->>Backend: Cosine scores
-  Backend->>Backend: Sort scores and return Top-K with definitions
+flowchart TD
+  Scope["Only this file's allowed canonical fields"] --> Dense["Header-only local embedding<br/>Cosine → best 10"]
+  Scope --> Words["BM25: header words vs business meanings<br/>best 10"]
+  Dense --> Merge["Deduplicate IDs → RRF combines ranks"]
+  Words --> Merge
+  Merge --> Five["Final Top-5 → JEV → selective Qwen → human review"]
 ```
 
-Default K is 5: up to five ranked candidate meanings per eligible header. The backend uses NumPy `matrix @ query`, with float64 accumulation over stored float32 vectors. Exact score ties use canonical ID for a stable order.
+**Window 10 is Top-10 per search, before merging. Final K defaults to 5.** If the two lists share seven fields, the temporary pool has 13. Window 15 could supply up to 30; production uses 10.
 
-It compares all eligible vectors; there is no separate vector database or approximate search engine. Before the calculation, vectors are sorted by canonical ID so SQL row ordering cannot change the final decimal places between otherwise identical lookups. For 33 fields and 1,024 coordinates, this is small enough for direct comparison.
+Cosine compares the header's meaning with all eligible canonical vectors. BM25 compares whole words with canonical names, domains, descriptions, business definitions, datatypes, aliases and abbreviations. Both searches use the same output scope. BM25 ignores case, splits underscores/camelCase and uses length adjustment (k1=1.2, b=0.75). It does not use fuzzy spelling.
 
-The UI displays chips such as:
+RRF adds `1/(60+rank)` for each branch in which the candidate is within positions 1–10. Other positions contribute zero. It combines ranks, not unrelated raw score scales. Exact ties use canonical ID.
+
+Illustrative calculation:
+
+| Field | Cosine rank | BM25 rank | RRF score |
+|---|---:|---:|---:|
+| NPI | 3 | 1 | `1/63 + 1/61 = 0.03227` |
+| Medicaid ID | 1 | 6 | `1/61 + 1/66 = 0.03155` |
+
+NPI wins the combined ranking even though Medicaid ID had the highest cosine. A field outside cosine Top-10 can enter via BM25, but its cosine contribution is zero. Its real cosine score/rank remain in the evidence.
 
 ```text
-Rank 1 PROVIDER_MEDICAID_ID   similarity .82
-Rank 2 PROVIDER_NPI          similarity .80   ★ JEV
+★ JEV · PROVIDER_NPI
+Hybrid rank 1 · Cosine 0.620
+BM25 #1 · Cosine #3 · RRF 0.0323
 ```
 
-Rank 1 is the search ranking. The star is the decision model's recommendation. Those can differ. Neither is a human approval.
+The star is model advice, and hybrid rank is search order. Cosine, BM25 and RRF are not approval probabilities. Hover for raw scores, branch ranks, contribution limits and constant. Old saved runs keep their original evidence.
+
+There is no separate vector database, BM25 SQL table or RRF SQL table. Python/NumPy compares vectors; a word index and the merged pool are temporary Python data. Completed run JSON saves candidate evidence. Canonical vectors stay in `canonical_embeddings`; source query vectors are not inserted there.
+
+See [hybrid search](09-hybrid-candidate-search.md) for the complete worked example, SQL/UI flow, deployment and evaluation limits.
 
 ### Why Rebuild Index exists
 

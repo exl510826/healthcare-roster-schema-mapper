@@ -14,6 +14,7 @@ from app.reasoning.provenance import build_ai_provenance
 from app.reasoning.service import input_identity
 from app.reasoning.staging import stage_discovery
 from app.semantic.config import load_semantic_settings
+from app.semantic.hybrid import retrieval_evidence
 from app.semantic.retrieval import prepare_retrieval, retrieve_prepared
 from app.services.model_calls import record_model_call
 from app.services.sheet_workflow import require_confirmed
@@ -21,6 +22,10 @@ from app.services.sheet_workflow import require_confirmed
 
 def model_row(row, result, header, context, retrieval, defaults, settings):
     provenance = build_ai_provenance(result, settings, retrieval["semantic_index_version_id"])
+    provenance["retrieval_evidence"] = [
+        {"canonical_id": c["canonical_id"], "rank": c["rank"], **retrieval_evidence(c)}
+        for c in retrieval["candidates"]
+    ]
     provenance.update(
         batch_requests=result["batch_requests"],
         prompt_version=result.get("batch_prompt_version"),

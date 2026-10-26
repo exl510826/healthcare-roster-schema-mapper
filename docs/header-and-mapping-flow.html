@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent-Mapper — Header and Mapping Flow</title>
+  <style>
+    :root { color-scheme: light; font-family: Arial, sans-serif; color: #183549; background: #f5f7fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 30px 16px; }
+    main { max-width: 760px; margin: auto; }
+    h1 { margin: 0 0 10px; font-size: 28px; }
+    h2 { margin: 0 0 14px; font-size: 19px; }
+    p { margin: 7px 0; line-height: 1.5; }
+    .intro { margin-bottom: 24px; }
+    .phase { background: white; border: 1px solid #d9e2e9; border-radius: 12px; padding: 22px; }
+    .step { border: 1px solid #cad8e2; border-radius: 8px; padding: 13px 16px; background: #f5f9fc; text-align: center; }
+    .step strong { display: block; margin-bottom: 4px; }
+    .detail { font-size: 14px; }
+    .arrow { text-align: center; padding: 5px; color: #49677b; line-height: 1.4; }
+    .arrow span { display: block; font-size: 13px; }
+    .arrow b { font-size: 23px; font-weight: normal; }
+    .note { background: #edf5ee; border-left: 3px solid #40704a; padding: 11px 14px; margin-top: 14px; font-size: 14px; line-height: 1.5; }
+    .tier { display: grid; grid-template-columns: minmax(0, 1fr) minmax(135px, 0.55fr); gap: 14px; align-items: center; }
+    .match { font-size: 14px; color: #245638; line-height: 1.5; }
+    .branch { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; }
+    .branch > div { min-width: 0; }
+    .branch-label { text-align: center; font-weight: bold; margin-bottom: 8px; font-size: 14px; }
+    .review { background: #eaf4ed; border-color: #abcbb5; }
+    .loop { border: 1px dashed #729b7e; border-radius: 8px; padding: 12px; margin-top: 12px; text-align: center; line-height: 1.5; }
+    .foot { font-size: 14px; margin-top: 18px; }
+    ul { padding-left: 20px; line-height: 1.6; }
+    li { margin-bottom: 6px; }
+    @media (max-width: 520px) {
+      body { padding: 20px 10px; }
+      h1 { font-size: 24px; }
+      .phase { padding: 16px 12px; }
+      .tier, .branch { grid-template-columns: 1fr; }
+      .tier { gap: 5px; }
+      .match { text-align: center; }
+    }
+    @media print {
+      body { background: white; padding: 0; }
+      main { max-width: none; }
+      .phase { break-inside: avoid; margin-bottom: 6px; }
+      .step, .tier, .branch { break-inside: avoid; }
+      * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Agent-Mapper: how a file gets mapped</h1>
+  <p class="intro"><strong>Header detection finds the column names.</strong><br>Mapping decides what each column means and which output field it should use.</p>
+
+  <section class="phase" aria-labelledby="headers">
+    <h2 id="headers">1. Find and confirm the headers</h2>
+    <div class="step"><strong>Upload Excel / CSV</strong><span class="detail">Choose the output definition and the sheet.</span></div>
+    <div class="arrow" aria-hidden="true"><b>↓</b></div>
+    <div class="step"><strong>Detect the header row</strong><span class="detail">Score the rows using column labels, layout and the records below.<br>Example: the actual headers are on row 4.</span></div>
+    <div class="arrow" aria-hidden="true"><b>↓</b></div>
+    <div class="step"><strong>You confirm the header row</strong><span class="detail">Extract and save the column names, sample values and types.</span></div>
+    <div class="note">For a matching file with previously confirmed headers, the app can reuse the saved header interpretation instead of detecting it again.</div>
+  </section>
+
+  <div class="arrow"><span>Confirmed headers are ready for mapping</span><b aria-hidden="true">↓</b></div>
+
+  <section class="phase" aria-labelledby="memory">
+    <h2 id="memory">2. Try approved memory first</h2>
+    <p class="detail">Check each column in this order. A usable match stops further checks for that column.</p>
+    <div class="tier">
+      <div class="step"><strong>Tier 0 — exact structure</strong><span class="detail">Same approved column structure and column position?</span></div>
+      <div class="match">Match → reuse the approved answer → validation below</div>
+    </div>
+    <div class="arrow"><span>No match</span><b aria-hidden="true">↓</b></div>
+    <div class="tier">
+      <div class="step"><strong>Tier 1 — same roster context</strong><span class="detail">Approved match for this header in the same roster context?</span></div>
+      <div class="match">Match → reuse the approved answer → validation below</div>
+    </div>
+    <div class="arrow"><span>No match</span><b aria-hidden="true">↓</b></div>
+    <div class="tier">
+      <div class="step"><strong>Tier 2 — similar roster structure</strong><span class="detail">Same header in an approved roster with enough column overlap?</span></div>
+      <div class="match">Match → reuse the approved answer → validation below</div>
+    </div>
+    <div class="arrow"><span>No match</span><b aria-hidden="true">↓</b></div>
+    <div class="tier">
+      <div class="step"><strong>Tier 3 — curated knowledge</strong><span class="detail">Approved header match in the curated mapping registry, within its allowed scope?</span></div>
+      <div class="match">Match → reuse the approved answer → validation below</div>
+    </div>
+    <div class="note">Conflicting memory matches stop for human review. Blank or duplicate headers also need attention; they are not automatically sent to AI.</div>
+  </section>
+
+  <div class="arrow"><span>No usable match in any tier</span><b aria-hidden="true">↓</b></div>
+
+  <section class="phase" aria-labelledby="ai">
+    <h2 id="ai">3. Ask AI for the remaining columns</h2>
+    <div class="step"><strong>Semantic search</strong><span class="detail">Compare the header using cosine and BM25. Keep 10 per search, merge with RRF, then send final Top-5 with clearer meanings.</span></div>
+    <div class="arrow" aria-hidden="true"><b>↓</b></div>
+    <div class="step"><strong>JEV — batched requests</strong><span class="detail">Choose from the candidates using the header and its context.</span></div>
+    <div class="branch">
+      <div>
+        <div class="branch-label">Confident, usable answer</div>
+        <div class="step"><strong>Keep the suggestion</strong><span class="detail">Continue to validation below.</span></div>
+      </div>
+      <div>
+        <div class="branch-label">Uncertain / unavailable</div>
+        <div class="step"><strong>Qwen — batched requests</strong><span class="detail">Local model attempts the remaining columns.<br>Then continue to validation below.</span></div>
+      </div>
+    </div>
+    <div class="note">This is the normal AI-enabled route. Qwen is a fallback, so it does not run for every column. If AI cannot produce a usable result, the column remains for review.</div>
+  </section>
+
+  <div class="arrow"><span>Memory answers and AI suggestions come together</span><b aria-hidden="true">↓</b></div>
+
+  <section class="phase" aria-labelledby="approval">
+    <h2 id="approval">4. Validate, review and approve</h2>
+    <div class="step"><strong>Backend validates the mapping</strong><span class="detail">Check types, allowed fields, output targets and business rules.</span></div>
+    <div class="arrow" aria-hidden="true"><b>↓</b></div>
+    <div class="step"><strong>You review and correct the results</strong><span class="detail">Unresolved columns and approval blockers stay visible.<br>Use NO_VALID_MAPPING when there is no suitable standard field.</span></div>
+    <div class="arrow" aria-hidden="true"><b>↓</b></div>
+    <div class="step review"><strong>Approve mapping</strong><span class="detail">Save the approved mapping, history and reusable memory.</span></div>
+    <div class="loop">↩ Approved memory helps future files.<br>Tier 3 discoveries have a separate review before joining the curated registry.</div>
+  </section>
+
+  <div class="foot">
+    <strong>Example: one file, different paths</strong>
+    <ul>
+      <li><strong>Rendering NPI</strong> → approved Tier 1 match → validation → your review.</li>
+      <li><strong>New address wording</strong> → no tier match → semantic search → JEV → your review.</li>
+      <li><strong>Ambiguous contact column</strong> → no tier match → JEV uncertain → Qwen → your review.</li>
+    </ul>
+    <p>Saving headers enables mapping. Approving mappings creates reusable mapping knowledge.</p>
+    <p>This file opens offline. Use your browser's Print option to save a PDF.</p>
+  </div>
+</main>
+</body>
+</html>

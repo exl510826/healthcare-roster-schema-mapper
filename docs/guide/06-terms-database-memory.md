@@ -4,6 +4,12 @@
 
 Updated 20 October 2026. Read the page/table map first, then the file hierarchy and the 24 table descriptions. The final appendix lists all 40 current SQL foreign keys. For grouped diagrams, cardinalities, the complete column dictionary, and interactive parent/child highlighting, use the [data model](../DATA-MODEL.md) or [interactive map](../ui/data-model.html).
 
+## Candidate search update — 25 October 2026
+
+BM25 reads scoped definitions/aliases; cosine reads matching vectors. RRF combines temporary lists. No new SQL table is added. Run JSON and approved decision provenance retain candidate ranking evidence. Migration 016 improves meanings and records a catalogue/audit version; it does not create reviewed memory.
+
+[Examples, window 10 and table flow](09-hybrid-candidate-search.md).
+
 ## Technical words, translated
 
 | Word | Meaning here | Example |

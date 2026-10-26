@@ -1,13 +1,13 @@
-"""Dense retrieval evaluation bypasses memory, using approved labels only as targets."""
+"""Hybrid retrieval evaluation bypasses memory; approved labels are targets only."""
 
 import time
 
 import numpy as np
 
 from app.semantic import embeddings
+from app.semantic.hybrid import hybrid_top_k
 from app.semantic.index import load_index
 from app.semantic.query_context import build_query_context
-from app.semantic.similarity import cosine_top_k
 
 
 def retrieval_metrics(results, latencies):
@@ -29,6 +29,20 @@ def retrieval_metrics(results, latencies):
         else None,
         "mean_latency_ms": float(np.mean(latencies)) if latencies else None,
         "p95_latency_ms": float(np.percentile(latencies, 95)) if latencies else None,
+    }
+
+
+def evaluation_scopes(connection, columns, labels):
+    """Keep each labelled file in its selected output schema, as in live retrieval."""
+    from app.db.queries import fetch_active_lob_targets
+    from app.output_schema.catalogue import scope_catalogue
+
+    if not any("output_schema_id" in label for label in labels):
+        return {None: columns}
+    targets = fetch_active_lob_targets(connection)
+    return {
+        schema: scope_catalogue(connection, schema, columns, targets)[0]
+        for schema in {label.get("output_schema_id") for label in labels}
     }
 
 
@@ -54,7 +68,8 @@ def evaluate_retrieval(connection_factory, settings, embed=None, limit=None):
             for record in rows(
                 connection,
                 """SELECT d.standardized_col_id,h.raw_header,h.normalized_header,
-            h.inferred_data_type,h.neighbor_headers_json,f.lob,f.state,f.provider_name,f.roster_id
+            h.inferred_data_type,h.neighbor_headers_json,f.lob,f.state,f.provider_name,f.roster_id,
+            f.output_schema_id
             FROM agent_mapper.mapping_decisions d
             JOIN agent_mapper.source_headers h ON h.source_header_id=d.source_header_id
             JOIN agent_mapper.source_sheets s ON s.source_sheet_id=h.source_sheet_id
@@ -63,17 +78,22 @@ def evaluate_retrieval(connection_factory, settings, embed=None, limit=None):
                 key["mapping_decision_id"],
             )
         ]
+        scopes = evaluation_scopes(connection, columns, labels)
     import json
 
-    active = {column["canonical_id"] for column in columns}
     results, latencies = [], []
     for label in labels:
+        scoped = scopes[label.get("output_schema_id")]
+        active = {column["canonical_id"] for column in scoped}
         if label["standardized_col_id"] not in active:
             continue
         header = {**label, "neighbor_headers": json.loads(label["neighbor_headers_json"])}
         start = time.perf_counter()
         query = invoke([build_query_context(header, label)], settings)[0]
-        ranked = [item["canonical_id"] for item in cosine_top_k(query, vectors, len(vectors))]
+        ranked = [
+            item["canonical_id"]
+            for item in hybrid_top_k(query, header, scoped, vectors, max(1, len(vectors)))
+        ]
         latencies.append((time.perf_counter() - start) * 1000)
         results.append((label["standardized_col_id"], ranked))
     return {
