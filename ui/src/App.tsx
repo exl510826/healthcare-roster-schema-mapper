@@ -13,6 +13,7 @@ import SemanticSettings from './SemanticSettings';
 import ReasoningSettings from './ReasoningSettings';
 import PolicySettings from './PolicySettings';
 import useMappingNavigation from './useMappingNavigation';
+import AutoApprovalNotifications from './AutoApprovalNotifications';
 
 const pages = [
   { id: 'workspace', name: 'Mapping Workspace', icon: '▦' },
@@ -83,5 +84,6 @@ export default function App() {
         <footer className="content-footer"><span>Built for clarity. Designed for human review.</span><span>PHASE 10 / 10</span></footer>
       </main>
     </div>
+    <AutoApprovalNotifications />
   </div>;
 }

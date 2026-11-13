@@ -16,7 +16,8 @@ const file: SourceFile = {
 };
 const preview: Preview = {
   suggested_header_row: 3, detection_status: 'confident', candidate_scores: [{ row_index: 3, score: 0.9 }],
-  rows: [{ row_index: 2, values: ['Development only', '', '', '', ''] },
+  rows: [{ row_index: 0, values: ['Roster'] }, { row_index: 1, values: [] },
+    { row_index: 2, values: ['Development only', '', '', '', ''] },
     { row_index: 3, values: [' Name ', 'Address', 'Address', '', 'DOB'] },
     { row_index: 4, values: ['Synthetic One', 'A', 'B', 'Context', '1990-01-02'] }],
   available_rows: 5, max_header_row: 9999, column_count: 5, preview_max_columns: 30, rows_truncated: false,

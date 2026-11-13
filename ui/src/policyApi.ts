@@ -2,7 +2,7 @@ import { extractionUrl } from './workspaceRoutes';
 import type { DecisionInput } from './mappingApi';
 
 export type RuleOverride = { rule_id: string; reason: string };
-export type Guardrail = { rule_id: string; rule_version: string; result: 'pass' | 'review' | 'block'; reason_summary: string; override_reason?: string; overrideable?: boolean };
+export type Guardrail = { rule_id: string; rule_version: string; result: 'pass' | 'review' | 'block'; reason_summary: string; override_reason?: string; overrideable?: boolean; tier0_prior_approval?: string };
 export type Governance = { source_header_id: string; policy_version_id: string; policy_outcome: 'eligible' | 'needs_review' | 'blocked'; calibrated_confidence: number | null; raw_confidence: number | null; confidence_reason: string; guardrails: Guardrail[] };
 export const policyLabel = (value: string) => ({ eligible: 'Eligible', needs_review: 'Needs Review', blocked: 'Blocked' }[value] ?? value);
 

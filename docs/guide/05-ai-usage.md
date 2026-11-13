@@ -128,7 +128,7 @@ flowchart LR
 33 vectors = 135,168 bytes = 132 KiB of vector payload
 ```
 
-The 33-vector figure is a V1-only example, not a fixed index size. With the original 33 V1 definitions plus 34 V2 definitions, the payload example is 67 × 4096 = 274,432 bytes (268 KiB). Actual index size follows active canonical definitions. Creating Language slot 42 adds no embedding; retrieval still filters candidates to the file's output scope.
+The 33-vector figure is a V1-only example, not a fixed index size. With 33 V1 definitions plus the amended 43 V2 definitions, the payload is 76 × 4096 = 311,296 bytes (304 KiB). Actual index size follows active canonical definitions. Creating Language slot 42 adds no embedding; retrieval still filters candidates to the file's output scope.
 
 That excludes table/index/version overhead and is not the size of the entire database.
 
@@ -648,7 +648,7 @@ That original proposal counts as a mistake, even if the saved correction is now 
 
 Calibration means checking whether scores are reliable on enough separate labelled examples. A hundred examples with zero observed mistakes still have uncertainty; the usual 95% Wilson upper bound is about 3.7%, so that small perfect set does not establish the 1% target.
 
-Current whole-sheet approval is human review of every row. It does not silently grant confidence-based automatic approval, and a high raw score does not remove hard rules.
+A sheet with a model suggestion still needs human approval. The only automatic path is a sheet where every column reused an exact Tier 0 decision. A high raw model score does not remove any rules.
 
 Source: [batch builders](../../backend/app/reasoning/batch.py), [vector math](../../backend/app/semantic/similarity.py), [source query](../../backend/app/semantic/query_context.py).
 

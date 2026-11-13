@@ -111,7 +111,7 @@ State Medicaid provider enrollment identifier, such as the MMIS provider number
 issued by a state Medicaid program. Distinct from the nationwide NPI and taxpayer ID.
 ```
 
-All 34 shipped field meanings have clearer definitions. V1 has its 33 fields; V2 has 34 including Language. Existing IDs, scalar/vector settings, allowed targets and transformation rules stay in place. The explicit migration updates meanings and adds two relevant aliases per output version; it does not create approved mapping knowledge.
+The original 34 field meanings received clearer definitions in migration 016. V1 keeps its 33 fields. V2 now has 43 fields following the [billing, directory and age amendments](../V2-CATALOGUE-AMENDMENTS.md). Migration 017 adds the new V2 meanings, targets, aliases and value rules and renames the V2 business labels. Existing IDs and approved mapping history stay in place. Neither migration creates approved mapping knowledge.
 
 JEV and Qwen still receive their separate source context and masked samples. **Header-only applies to candidate search**, not to the whole decision prompt. Their bounded business-definition text limit is now 320 characters so the shipped meanings fit without cutting off the key distinction.
 

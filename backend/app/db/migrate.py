@@ -146,6 +146,14 @@ def apply_scripts(connection, directory: Path, kind: str) -> list[str]:
             from app.semantic.meanings import apply_meanings
 
             apply_meanings(connection)
+        if "017_medicaid_v2_amendments.sql" in pending:
+            from app.output_schema.v2_amendments import apply_v2_amendments
+
+            apply_v2_amendments(connection)
+        if "018_medicaid_v2_address_context.sql" in pending:
+            from app.output_schema.v2_amendments import apply_v2_address_context
+
+            apply_v2_address_context(connection)
         if kind == "seed" and pending:
             if (
                 connection.execute(

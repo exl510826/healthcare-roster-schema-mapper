@@ -46,11 +46,28 @@ def test_business_meanings_do_not_change_mappings_targets_rules_or_memory():
         ]
         apply_meanings(connection)
         meanings = load_meanings()
-        for name, description, definition in connection.execute(
-            "SELECT canonical_name,description,business_definition "
+        from app.output_schema.v2_amendments import address_context_fields
+
+        # Migration 016 may still be replayed deliberately. New V2 definitions are
+        # versioned separately and must not be overwritten by its older meanings.
+        address_keys = {"medicaid.v2." + key for key in address_context_fields()}
+        for identifier, name, description, definition in connection.execute(
+            "SELECT canonical_id,canonical_name,description,business_definition "
             "FROM agent_mapper.canonical_columns WHERE canonical_id LIKE 'medicaid.v[12].%'"
         ).fetchall():
-            assert description == definition == meanings[name]["definition"]
+            if identifier in address_keys:
+                assert (
+                    description
+                    == definition
+                    == address_context_fields()[identifier.removeprefix("medicaid.v2.")][
+                        "definition"
+                    ]
+                )
+            elif name in meanings and identifier in {
+                "medicaid.v1." + name.lower(),
+                "medicaid.v2." + name.lower(),
+            }:
+                assert description == definition == meanings[name]["definition"]
         assert columns_before == [
             tuple(row)
             for row in connection.execute(

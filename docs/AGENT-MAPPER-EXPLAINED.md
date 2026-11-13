@@ -1,6 +1,8 @@
 # Agent-Mapper: a business owner's guide
 
-**Updated 25 October 2026 — includes improved header scoring, scalar/vector fields, the current sheet workflow, batched JEV/Qwen calls, header reuse, separate history pages, and BM25 + header-only cosine + RRF candidate search.**
+**Updated 27 October 2026 — includes improved header scoring, scalar/vector fields, the current sheet workflow, batched JEV/Qwen calls, header reuse, separate history pages, BM25 + header-only cosine + RRF search, and the V2 billing/directory/age amendments.**
+
+For the latest V2 names, examples and linked-table flow, see [V2 field changes](V2-CATALOGUE-AMENDMENTS.md). V2 uses **TIN** and **PROVIDER_TYPE**, with separate billing address fields, Directory Print Indicator and Age Restrictions. The V1 field table below remains the original V1 definition.
 
 This guide follows one file from upload to approval. It explains what you see, what the backend does, and what SQL stores. All names, IDs and model answers in the examples are made up. Model scores explain behavior; they do not claim measured accuracy.
 
@@ -633,7 +635,7 @@ flowchart LR
 33 vectors = 135,168 bytes = 132 KiB of vector payload
 ```
 
-This is a V1-only size example. The original V1 plus V2 definitions total 67 canonicals, giving a 268 KiB payload example at the same dimension. Actual indexes follow the active catalogue. Numbered Language/Specialty targets do not each need another embedding, and each file's retrieval remains scoped to its selected output.
+This is a V1-only size example. The current 33 V1 plus 43 V2 definitions total 76 canonicals, giving a 304 KiB vector payload at the same dimension. Actual indexes follow the active catalogue. Numbered Language/Specialty targets do not each need another embedding, and each file's retrieval remains scoped to its selected output.
 
 That excludes table/index/version overhead and is not the size of the entire database.
 
@@ -2011,7 +2013,7 @@ That original proposal counts as a mistake, even if the saved correction is now 
 
 Calibration means checking whether scores are reliable on enough separate labelled examples. A hundred examples with zero observed mistakes still have uncertainty; the usual 95% Wilson upper bound is about 3.7%, so that small perfect set does not establish the 1% target.
 
-Current whole-sheet approval is human review of every row. It does not silently grant confidence-based automatic approval, and a high raw score does not remove hard rules.
+New mapping runs automatically approve a sheet only when **every** confirmed column reuses an exact Tier 0 decision. For example, if `First Name` and `Last Name` both reuse approved mappings from the same column layout, the sheet can go straight to export. Previously approved **No mapping** decisions count as Tier 0. When all decisions are Tier 0, the app skips manual review checks, including sample data types and confidence. A column without an exact Tier 0 decision keeps the sheet in review. Automatic approval is saved as a system action in the audit trail. A green notification appears at the top right on any page and links to the approved mapping. The editor also keeps the approval reason above the grid, and the exports are available immediately. The copied decisions do not add new evidence to approved memory, so the original human approval remains the source of truth. AI scores never trigger this automatic approval.
 
 ### 10.5 Product limits to plan around
 
@@ -2209,7 +2211,7 @@ The later UI-only update passed **119 UI tests and 13 Chromium journeys**, plus 
 
 ## Scalar and vector fields: V2 extension
 
-V1 keeps its original 33 flat pairs. Select **Medicaid Provider Demographics V2 — repeating fields** for new files that need repeated Specialty or Language columns. V2 has 32 scalar meanings and two vector meanings. A vector canonical can repeat, while its concrete output target must differ: Primary/Secondary/Addl Specialty → `Specialty_1`, `Specialty_2`, `Specialty_3`; Language42 → `Provider_language_42`.
+V1 keeps its original 33 flat pairs. Select **Medicaid Provider Demographics V2 — repeating fields** for new files that need repeated Specialty or Language columns. V2 now has 41 scalar meanings and two vector meanings, including the [V2 field changes](V2-CATALOGUE-AMENDMENTS.md). A vector canonical can repeat, while its concrete output target must differ: Primary/Secondary/Addl Specialty → `Specialty_1`, `Specialty_2`, `Specialty_3`; Language42 → `Provider_language_42`.
 
 `Specialty_*` and `Provider_language_*` are templates. The backend creates concrete targets only when needed, with no predefined slot count. It preserves explicit gaps, asks for an occurrence when the header is ambiguous, and blocks two columns using the same vector target. Ordinary upload/storage limits still apply. Templates are versioned configuration; instances are operational records and do not stale the search index. Existing uploads and approved snapshots stay on their original output version.
 

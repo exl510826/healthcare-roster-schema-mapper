@@ -2,7 +2,9 @@ def row_dict(cursor, row) -> dict:
     return dict(zip([column[0] for column in cursor.description], row, strict=True))
 
 
-def list_source_files(connection, output_schema_id=None, offset=0, limit=50) -> list[dict]:
+def list_source_files(
+    connection, output_schema_id=None, offset=0, limit=50, *, include_sheets=False
+) -> list[dict]:
     cursor = connection.execute(
         """
         SELECT source_file_id, original_filename, file_type, status, created_at,
@@ -25,10 +27,14 @@ def list_source_files(connection, output_schema_id=None, offset=0, limit=50) -> 
         sheets = extraction_sheets(connection, [file["source_file_id"] for file in files])
         from app.services.extraction_state import project_extraction
 
+        by_file = {}
+        for sheet in sheets:
+            by_file.setdefault(sheet["source_file_id"], []).append(sheet)
         for file in files:
-            file["extraction"] = project_extraction(
-                file, [s for s in sheets if s["source_file_id"] == file["source_file_id"]]
-            )
+            file_sheets = by_file.get(file["source_file_id"], [])
+            file["extraction"] = project_extraction(file, file_sheets)
+            if include_sheets:
+                file["sheets"] = file_sheets
     return files
 
 

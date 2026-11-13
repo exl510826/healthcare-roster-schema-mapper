@@ -3,6 +3,13 @@ import type { SemanticRow } from './semanticApi';
 import type { Recommendation } from './reasoningApi';
 import type { Governance, RuleOverride } from './policyApi';
 
+type ApprovalMode = 'manual' | 'automatic_tier_0';
+
+export type AutoApprovalNotice = {
+  run_id: string; file_id: string; sheet_id: string; extraction_revision: number;
+  filename: string; sheet_name: string; approved_at: string;
+};
+
 export type SheetCard = {
   source_file_id: string; source_sheet_id: string; parent_filename: string; display_filename: string;
   sheet_name: string; sheet_type: string | null; sheet_type_required: boolean;
@@ -11,7 +18,7 @@ export type SheetCard = {
   mapping_enabled: boolean; revision: number; header_row: number | null; header_count: number;
   rejection_reason: string | null; state_version: number;
   header_reuse?: { source_confirmation_id: string; source_file_id: string } | null;
-  mapping: { run_id: string; status: string; mapping_revision: number; metrics?: SheetRun['metrics']; approved_at?: string | null } | null;
+  mapping: { run_id: string; status: string; mapping_revision: number; metrics?: SheetRun['metrics']; approved_at?: string | null; approval_mode?: ApprovalMode | null } | null;
 };
 export type BulkRow = {
   lob_target_name?: string | null;
@@ -26,6 +33,7 @@ export type SheetRun = {
   edit_version: number; status: string; rows: BulkRow[];
   config: { file_id: string; output_schema_id: string | null; model: string; local_only: boolean };
   approved_at: string | null; approved_by: string | null;
+  approval_mode?: ApprovalMode | null;
   approved_snapshot: { headers: SourceHeader[]; governance: Governance[] } | null;
   metrics: { total: number; processed: number; resolved: number; unresolved: number; failed: number;
     no_mapping?: number; row_duration_ms?: { p50?: number; p95?: number }; final_sources: Record<string, number>; attempts: Record<string, number> };
@@ -47,4 +55,5 @@ export const listSheetCards = (schema?: string, offset = 0, signal?: AbortSignal
 export const headerAction = (card: SheetCard, action: string, extra: Record<string, unknown> = {}) => workflowRequest<SheetCard>(`${workflowPath(card.source_file_id, card.source_sheet_id)}/${action}`, { expected_revision: card.revision, state_version: card.state_version, ...extra });
 export const ensureSheetRun = (card: SheetCard, action = 'ensure', expectedRun?: string) => workflowRequest<SheetRun>(`${workflowPath(card.source_file_id, card.source_sheet_id)}/runs`, { expected_revision: card.revision, action, ...(expectedRun ? { expected_run: expectedRun } : {}) });
 export const getSheetRun = (run: string, signal?: AbortSignal) => workflowRequest<SheetRun>(`sheet-runs/${run}`, undefined, 'GET', signal);
+export const recentAutoApprovals = (signal?: AbortSignal) => workflowRequest<AutoApprovalNotice[]>('sheet-runs/auto-approvals', undefined, 'GET', signal);
 export const downloadUrl = (path: string) => `/api/${path}`;

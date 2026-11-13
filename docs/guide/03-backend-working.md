@@ -335,7 +335,7 @@ All routes start with `/api`. `S` below means `/api/files/{file}/sheets/{sheet}`
 | `PUT /sheet-runs/{run}` | Save draft choices/reasons. |
 | `POST /sheet-runs/{run}/retry` | New revision; reset only requested unresolved/no-mapping rows. |
 | `GET /sheet-runs/{run}/validation` | Current rule results or frozen approved checks. |
-| `POST /sheet-runs/{run}/approve` | Whole-sheet human approval. |
+| `POST /sheet-runs/{run}/approve` | Whole-sheet human approval when a run still needs review. |
 | `GET /sheet-runs/{run}/export` | Approved JSON/XLSX snapshot, with export audit. |
 | Catalogue routes | Manage canonical definitions, aliases, targets, imports and versions. |
 | `GET /output-schemas`, `GET /output-schemas/{id}` | Output choices/reference fields. |
@@ -418,6 +418,8 @@ Runtime instances are excluded from catalogue snapshot hashes/import/export, so 
 `GET /api/sheet-runs/{run}/model-calls?provider=jev|qwen` reads actual captured calls after processing. `/model-calls/download?provider=qwen&format=txt|md` exports the same saved evidence. Running/queued runs return 409. Both reads use `Cache-Control: no-store` and never trigger inference. Completed capture rows are immutable; request IDs also let metrics count physical calls once even when several columns share a batch. A retry only inherits referenced calls from the same sheet and header revision.
 
 ## How the UI explains approval blockers
+
+For a new run with a valid Tier 0 decision for every column, the backend confirms the exact matches before publishing the approved snapshot. This is recorded as a system action. Previously approved **No mapping** decisions can be reused. This path skips the manual review policy, including type warnings and confidence. If any column lacks an exact Tier 0 decision, the sheet still needs review. System copies do not create new entries in approved mapping memory.
 
 The editor reads `/api/sheet-runs/{run}/validation`. Each column has rule results. A `block` prevents approval. A `review` that requires a supported reason also prevents approval until its override is saved. Other informational `review` results remain visible in Details but do not disable human whole-sheet approval.
 

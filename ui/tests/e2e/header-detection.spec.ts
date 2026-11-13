@@ -20,6 +20,41 @@ async function upload(request: APIRequestContext, content: string | Buffer, exte
 const route = (file: { source_file_id: string; sheets: { source_sheet_id: string }[] }) =>
   `/#header-history?view=headers&file=${file.source_file_id}&sheet=${file.sheets[0].source_sheet_id}`;
 
+test('the row preview scrolls from the preamble through repeated headers without changing selection or scoring', async ({ page, request }) => {
+  const labels = 'NPI,Medicaid ID,SSN,Language 1';
+  const record = '0123456789,000123,000-00-0000,English';
+  const rows = Array.from({ length: 47 }, (_, index) =>
+    index === 0 ? 'Provider roster' : index === 7 || index === 36 ? labels
+      : index >= 8 && index !== 22 ? record : '');
+  const item = await upload(request, rows.join('\n'));
+  const original = await (await request.get(item.root + '/preview')).json();
+  expect(original.suggested_header_row).toBe(7);
+  await page.goto(route(item.file));
+  await expect(page.getByText('Suggested header: row 8.', { exact: true })).toBeVisible();
+  const viewport = page.getByRole('region', { name: 'Scrollable worksheet rows' });
+  const input = page.getByLabel('Header row (starts at 1)');
+  const originalSelection = await input.inputValue();
+  await expect(viewport.getByRole('button', { name: 'Select row 1', exact: true })).toBeVisible();
+  await expect(viewport.getByRole('button', { name: 'Select row 9', exact: true })).toBeAttached();
+  for (const last of [18, 27, 36, 45, 47]) {
+    await viewport.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(viewport.getByRole('button', { name: `Select row ${last}`, exact: true })).toBeAttached();
+  }
+  expect(await viewport.locator('tbody tr').count()).toBe(rows.length);
+  await expect(viewport.getByRole('row', { name: /Select row 23/ })).toContainText('—');
+  await expect(input).toHaveValue(originalSelection);
+  await viewport.getByRole('button', { name: 'Select row 37', exact: true }).click();
+  await expect(input).toHaveValue('37');
+  await page.getByRole('button', { name: 'Preview selected row' }).click();
+  await expect(page.getByText('Suggested header: row 8.', { exact: true })).toBeVisible();
+  await expect(viewport.getByRole('button', { name: 'Select row 37', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Load earlier rows', exact: true }).click();
+  await expect(viewport.getByRole('button', { name: 'Select row 25', exact: true })).toBeAttached();
+  await expect(input).toHaveValue('37');
+  const unchanged = await (await request.get(item.root + '/preview')).json();
+  expect(unchanged.candidate_scores).toEqual(original.candidate_scores);
+});
+
 test('mixed scalar/vector CSV suggests row one, explains it and preserves confirmed reuse', async ({ page, request }) => {
   const content = await fs.readFile('../docs/examples/vector-fields/MEDICAID_TX_RMIXVEC01_ExampleClinic_20261020T100000.csv', 'utf8');
   const item = await upload(request, content);

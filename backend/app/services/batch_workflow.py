@@ -1,10 +1,7 @@
 """Durable checkpoints around bounded provider requests; no business transaction spans inference."""
 
-from uuid import uuid4
-
 from fastapi import HTTPException
 
-from app.db.audit import append_event
 from app.db.catalogue import current_version, lock_catalogue
 from app.db.lob_defaults import defaults_for_catalogue
 from app.db.memory import lock_memory
@@ -63,7 +60,7 @@ def model_row(row, result, header, context, retrieval, defaults, settings):
 
 
 def process_batched_run(factory, run_id, embed=None, jev=None, qwen=None, one_batch=False):
-    from app.services.bulk_mapping import get_run, persist_rows, run_metrics
+    from app.services.bulk_mapping import finish_run, get_run, persist_rows
 
     semantic, settings = load_semantic_settings(), load_reasoning_settings()
     with factory() as connection:
@@ -217,16 +214,4 @@ def process_batched_run(factory, run_id, embed=None, jev=None, qwen=None, one_ba
             connection.commit()
         if yielding:
             return
-    with factory() as connection:
-        persist_rows(connection, run_id, records, "draft")
-        append_event(
-            connection,
-            str(uuid4()),
-            "source_sheet",
-            sheet_id,
-            "mapping_run_completed",
-            metadata={"run_id": run_id, "mode": "bounded_batch", **run_metrics({"rows": records})},
-            actor_type="system",
-            actor_id=None,
-        )
-        connection.commit()
+    finish_run(factory, run_id, sheet_id, records, "bounded_batch")

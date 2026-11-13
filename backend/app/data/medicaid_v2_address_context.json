@@ -1,0 +1,30 @@
+{
+  "provider_address_type": {
+    "definition": "Address type or purpose of the provider's physical practice or service location, such as Practice or Service. This describes the service address type, distinct from the billing address type.",
+    "aliases": ["Practice Address Type", "Service Address Type", "Service Location Address Type"]
+  },
+  "provider_address_line_1": {
+    "definition": "First street address line of the provider's physical practice or service location, such as Practice Address 1 or Service Address Line 1. Separate from practice address line 2 and from the billing street address or billing PO box.",
+    "aliases": ["Practice Address 1", "Practice Address Line 1", "Service Address Line 1", "Practice Street Address"]
+  },
+  "provider_address_line_2": {
+    "definition": "Second address line of the provider's physical practice or service location, such as Practice Address 2 or Service Address Line 2. Contains suite, unit, floor or other secondary practice address details. Separate from service street line 1 and the second billing address line.",
+    "aliases": ["Practice Address 2", "Practice Address Line 2", "Service Address Line 2", "Practice Suite", "Practice Unit"]
+  },
+  "provider_city": {
+    "definition": "City or municipality of the provider's physical practice or service address, such as Practice City or Service City. Separate from the city of the billing address.",
+    "aliases": ["Practice Address City", "Service Address City"]
+  },
+  "provider_state": {
+    "definition": "State or jurisdiction of the provider's physical practice or service address, such as Practice State or Service State. Separate from billing state, licensing state and file roster state.",
+    "aliases": ["Practice Address State", "Service Address State"]
+  },
+  "provider_zip_code": {
+    "definition": "Postal ZIP or ZIP+4 of the provider's physical practice or service address, such as Practice ZIP or Service ZIP. Preserve leading zeros. Separate from the postal ZIP code of the billing address.",
+    "aliases": ["Practice ZIP Code", "Practice Postal Code", "Practice Address ZIP", "Service Address ZIP"]
+  },
+  "provider_county_code": {
+    "definition": "County code or county identifier of the provider's physical practice or service address. Separate from the county code of the billing address. Preserve leading zeros.",
+    "aliases": ["Practice County Code", "Practice County", "Practice Address County", "Service Address County"]
+  }
+}

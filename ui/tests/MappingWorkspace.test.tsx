@@ -35,3 +35,20 @@ it('refreshes completed stage metrics without starting a mapping job', async () 
   await userEvent.selectOptions(screen.getByLabelText('Processing stage'), 'headers');
   await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument());
 });
+
+it('keeps loaded cards when refresh fails and clears the warning on recovery', async () => {
+  vi.mocked(workflow.listSheetCards).mockRejectedValueOnce(new Error('Temporary database error'));
+  render(<MappingWorkspace />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not refresh Mapping Workspace');
+  expect(screen.queryByText(/No matching sheets/)).not.toBeInTheDocument();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Refresh status' }));
+  const card = await screen.findByRole('article', { name: 'Processing sheet Saved roster' });
+  vi.mocked(workflow.listSheetCards).mockRejectedValueOnce(new Error('Temporary database error'));
+  await user.click(screen.getByRole('button', { name: 'Refresh status' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Showing the last loaded status');
+  expect(card).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Refresh status' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  expect(card).toBeVisible();
+});

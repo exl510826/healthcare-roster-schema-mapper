@@ -9,7 +9,7 @@ This is about repeated source columns, not the numerical embeddings used for sem
 
 In Header Detection History, select **Medicaid Provider Demographics V2 — repeating fields** before uploading a new file. V1 remains available with its original 33 fixed fields.
 
-V2 contains 32 scalar definitions and these two vectors:
+V2 contains 41 scalar definitions, including the [billing, directory and age additions](../V2-CATALOGUE-AMENDMENTS.md), and these two vectors:
 
 | Standardized field | Target template | Example concrete targets |
 |---|---|---|

@@ -21,12 +21,22 @@ def apply_meanings(connection):
     """Explicit migration only; preserve mappings, templates, rules and other aliases."""
     lock_catalogue(connection)
     meanings = load_meanings()
+    protected_v2 = set()
+    if connection.execute(
+        "SELECT 1 FROM agent_mapper.applied_scripts WHERE kind='migration' "
+        "AND version='018_medicaid_v2_address_context.sql'"
+    ).fetchone():
+        from app.output_schema.v2_amendments import address_context_fields
+
+        protected_v2 = {"medicaid.v2." + key for key in address_context_fields()}
     changed = []
     for column in rows(
         connection,
         "SELECT canonical_id,canonical_name FROM agent_mapper.canonical_columns",
     ):
         identifier, name = column["canonical_id"], column["canonical_name"]
+        if identifier in protected_v2:
+            continue
         if name not in meanings or identifier not in {
             "medicaid.v1." + name.lower(),
             "medicaid.v2." + name.lower(),

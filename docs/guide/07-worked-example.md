@@ -205,7 +205,7 @@ The report comes from M1's fixed snapshot. Downloading adds export audit. It doe
 
 If the output and sheet identity also match a usable confirmation, the upload reuses the confirmed header interpretation. The card says Headers Saved/reused. The new file/sheet/header records have new IDs.
 
-It does not copy mapping approval. Its mapping job still passes through normal reviewed memory/rules and human sheet approval.
+It does not copy mapping approval. The mapping job checks approved memory. If every column reuses an exact Tier 0 decision, the sheet is approved directly. Otherwise the normal review rules apply.
 
 ### New timestamp, name or provider values
 

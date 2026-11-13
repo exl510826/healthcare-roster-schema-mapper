@@ -4,6 +4,7 @@ import type { Preview, SourceFile, SourceHeader } from './ingestionApi';
 import { workspaceLink } from './workspaceRoutes';
 import { getSheetCard, headerAction } from './sheetWorkflowApi';
 import type { SheetCard } from './sheetWorkflowApi';
+import HeaderRowPreview from './HeaderRowPreview';
 const message = (error: unknown) => error instanceof Error ? error.message : 'Request failed. Please retry.';
 const formatSize = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024))} KB`;
 const displayHeader = (text: string | null, label = 'Blank') => text === null ? 'None' : text.trim() ? text : `[${label}]`;
@@ -23,6 +24,7 @@ export default function HeaderDetection({ fileId, initialSheet = '', onDirtyChan
   const [file, setFile] = useState<SourceFile | null>(null);
   const [sheetId, setSheetId] = useState(initialSheet);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [previewWindow, setPreviewWindow] = useState(0);
   const [headerRow, setHeaderRow] = useState<number | null>(null);
   const [headers, setHeaders] = useState<SourceHeader[]>([]);
   const [busy, setBusy] = useState('Loading file…');
@@ -58,7 +60,7 @@ export default function HeaderDetection({ fileId, initialSheet = '', onDirtyChan
     const row = proposed !== null && Number.isInteger(proposed) && proposed >= 0 ? proposed : sheet?.selected_header_row ?? null;
     Promise.all([getPreview(fileId, sheetId, row, controller.signal), getHeaders(fileId, sheetId, controller.signal), getSheetCard(fileId, sheetId, controller.signal)]).then(([next, saved, state]) => {
       if (controller.signal.aborted) return;
-      setPreview(next); setHeaders(saved); setCard(state); setSheetType(state.sheet_type || ''); setHeaderRow(row ?? (next.detection_status === 'confident' ? next.suggested_header_row : null));
+      setPreview(next); setPreviewWindow(0); setHeaders(saved); setCard(state); setSheetType(state.sheet_type || ''); setHeaderRow(row ?? (next.detection_status === 'confident' ? next.suggested_header_row : null));
     }).catch(e => { if (!controller.signal.aborted) setError(message(e)); }).finally(() => { if (!controller.signal.aborted) setBusy(''); });
     return () => controller.abort();
   }, [file, fileId, sheetId]);
@@ -66,7 +68,7 @@ export default function HeaderDetection({ fileId, initialSheet = '', onDirtyChan
   function selectSheet(id: string) { setSheetId(id); window.history.replaceState(null, '', workspaceLink('headers', fileId, id)); }
   async function refreshPreview() {
     setBusy('Loading row preview…'); setError('');
-    try { setPreview(await getPreview(fileId, sheetId, headerRow)); } catch (e) { setError(message(e)); } finally { setBusy(''); }
+    try { setPreview(await getPreview(fileId, sheetId, headerRow)); setPreviewWindow(value => value + 1); } catch (e) { setError(message(e)); } finally { setBusy(''); }
   }
   async function extract() {
     if (!file || headerRow === null || inFlight.current) return;
@@ -125,10 +127,9 @@ export default function HeaderDetection({ fileId, initialSheet = '', onDirtyChan
           {preview.candidate_scores.length > 0 && <details><summary>Header detection scores and reasons</summary><p className="small mt-2">Scores rank the rows using label and layout checks. They are not probabilities. You can always choose a different row.</p><ol className="mb-0">{preview.candidate_scores.map(candidate => <li key={candidate.row_index} className="mb-2"><strong>Row {candidate.row_index + 1}: {candidate.score.toFixed(3)}</strong>{candidate.reasons && <ul>{candidate.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}</li>)}</ol></details>}
         </div>}
       </section>
-      {preview && <section className="catalogue-panel mt-4" aria-label="Row preview"><div className="panel-heading"><h2>Row preview · {selectedSheet?.sheet_name}</h2><span>Click a row number to select it</span></div>
-        {!preview.rows.length ? <p className="p-4">This sheet has no meaningful rows. Choose another sheet or file.</p> : <div className="table-responsive"><table className="table preview-table mb-0"><caption className="visually-hidden">Bounded source row preview. Suggested and selected rows are marked.</caption><thead><tr><th scope="col">Row</th>{Array.from({ length: Math.min(preview.column_count, preview.preview_max_columns) }, (_, index) => <th key={index} scope="col">Column {index + 1}</th>)}</tr></thead><tbody>{preview.rows.map(row => <tr key={row.row_index} className={[row.row_index === headerRow ? 'selected-preview-row' : '', row.row_index === preview.suggested_header_row ? 'suggested-preview-row' : ''].join(' ')}><th scope="row"><button className="row-choice" aria-label={`Select row ${row.row_index + 1}`} disabled={!!busy} onClick={() => selectHeaderRow(row.row_index)}>{row.row_index + 1}</button>{row.row_index === preview.suggested_header_row && <small>★ SUGGESTED</small>}{row.row_index === headerRow && <small>SELECTED ✓</small>}</th>{Array.from({ length: Math.min(preview.column_count, preview.preview_max_columns) }, (_, index) => <td key={index}>{row.values[index] || <span className="blank-cell">—</span>}</td>)}</tr>)}</tbody></table></div>}
-        <div className="preview-footer">Up to 3 rows before and 5 after the chosen row. {preview.column_count > preview.preview_max_columns ? `Showing the first ${preview.preview_max_columns} columns; extraction preserves all ${preview.column_count}.` : 'All source columns shown.'}</div>
-      </section>}
+      {preview && <HeaderRowPreview key={`${sheetId}:${previewWindow}`} fileId={fileId} sheetId={sheetId}
+        sheetName={selectedSheet?.sheet_name} preview={preview} startAtTop={previewWindow === 0}
+        headerRow={headerRow} busy={!!busy} select={selectHeaderRow} />}
       <div className="extraction-action"><div><strong>Confirm your selection</strong><p>Extract a draft preview, then press Save Header to confirm it. No mapping is performed here.</p></div><button className="btn btn-primary" disabled={!!busy || headerRow === null || !preview || !preview.rows.length || card?.header_status === 'rejected' || headerRow > preview.max_header_row} onClick={() => void extract()}>{headers.length ? 'Re-extract headers' : 'Extract Headers'}</button></div>
       {stale && <p className="alert alert-warning" role="status">Selection changed. Extract this sheet and header row before mapping. Previous saved mappings remain in Mapping History.</p>}
       {!stale && headers.length > 0 && <><ExtractedHeaders headers={headers} /><p className="sampling-notice">{samplingNotice || 'Limited samples from the stored extraction.'}</p></>}

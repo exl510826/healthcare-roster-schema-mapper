@@ -274,7 +274,7 @@ flowchart TD
     V["semantic_index_versions<br/>catalogue/model/template identity"] --> S
 ```
 
-The build reads **all active canonical fields**, across the active catalogues. Search later limits the candidates to the selected output schema. The shipped V1 and V2 catalogues contain 33 and 34 fields respectively; a build including both has 67 vectors.
+The build reads **all active canonical fields**, across the active catalogues. Search later limits the candidates to the selected output schema. V1 has 33 fields and the amended V2 has 43 fields; a build including both has 76 vectors. See [V2 field changes](V2-CATALOGUE-AMENDMENTS.md) for the added billing, directory and age fields.
 
 ### The exact canonical-document template
 
@@ -381,7 +381,7 @@ All table names below are in the `agent_mapper` schema.
 
 ```text
 1,024 numbers × 4 bytes each = 4,096 bytes per vector (4 KiB)
-67 vectors × 4,096 bytes    = 274,432 bytes of vector payload (268 KiB)
+76 vectors × 4,096 bytes    = 311,296 bytes of vector payload (304 KiB)
 
 Metadata, row/index overhead and older builds use additional space.
 ```
@@ -468,7 +468,7 @@ flowchart TD
     K --> J["JEV → selective Qwen → draft → human approval"]
 ```
 
-For V2, both search branches use the same 34 eligible field concepts in the shipped catalogue, rather than mixing V1 and V2 IDs. Scoping uses `canonical_lob_applicability` and active targets belonging to the selected `output_schema_id`.
+For V2, both search branches use the same 43 eligible field concepts in the amended catalogue. V1 and V2 IDs stay separate. Scoping uses `canonical_lob_applicability` and active targets belonging to the selected `output_schema_id`.
 
 The model used here is **qwen3-embedding:0.6b**, not the **qwen3:8b** decision model. Both are local, but have different jobs.
 

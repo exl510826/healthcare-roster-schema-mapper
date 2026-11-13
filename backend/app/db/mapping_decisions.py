@@ -139,6 +139,8 @@ def save_mapping_decisions(
     commit=True,
     sheet_attestation=False,
     proposal_records=None,
+    automatic_tier0=False,
+    approver_id=None,
 ) -> dict:
     from app.db.memory import lock_memory, resolve_sheet, sync_mapping_memory
     from app.memory.config import load_overlap_threshold
@@ -242,7 +244,11 @@ def save_mapping_decisions(
             "suggestions": list(suggestions.values()),
             "context": require_sheet(connection, file_id, sheet_id),
         }
-        prepared_policy = prepare_policy(connection, workspace, validated, memory, sheet_id)
+        prepared_policy = (
+            None
+            if automatic_tier0
+            else prepare_policy(connection, workspace, validated, memory, sheet_id)
+        )
         evaluations = []
         changed_ids = []
         for request in validated:
@@ -500,7 +506,11 @@ def save_mapping_decisions(
                     reasoning_summary=proposal["reasoning_summary"],
                     provenance_json=proposal.get("provenance_json"),
                 )
-                if proposal.get("conflict_resolution") and proposal["tier_used"] == "manual":
+                if (
+                    prepared_policy
+                    and proposal.get("conflict_resolution")
+                    and proposal["tier_used"] == "manual"
+                ):
                     prepared_policy["memory"][request["source_header_id"]] = {
                         "resolution": "reviewer_resolved"
                     }
@@ -508,23 +518,54 @@ def save_mapping_decisions(
                         **(record["provenance_json"] or {}),
                         "memory_conflict_resolution": proposal["conflict_resolution"],
                     }
-            governance = evaluate_record(connection, record, request, prepared_policy, version, old)
-            evaluations.append({"source_header_id": record["source_header_id"], **governance})
-            if dry_run:
-                continue
-            validate_approval(
-                record,
-                governance,
-                not sheet_attestation
-                and (
-                    approval_mode == "bulk"
-                    or sum(item["status"] in {"approved", "no_mapping"} for item in requests) > 1
-                ),
-            )
-            record["provenance_json"] = {
-                **(record["provenance_json"] or {}),
-                "governance": governance,
-            }
+            if automatic_tier0:
+                evidence = suggestions.get(request["source_header_id"], {})
+                kind = "no_mapping" if request["status"] == "no_mapping" else "mapping"
+                if (
+                    not sheet_attestation
+                    or record["tier_used"] != "tier_0"
+                    or request["status"] not in {"approved", "no_mapping"}
+                    or evidence.get("resolution") != "matched"
+                    or evidence.get("tier") != "tier_0"
+                    or evidence.get("decision_kind") != kind
+                    or any(
+                        evidence.get(key) != record[key]
+                        for key in ("standardized_col_id", "lob_target_id")
+                    )
+                ):
+                    raise HTTPException(409, "Automatic approval requires exact Tier 0 decisions.")
+                # A repeat run must not replace a previous human attestation.
+                if old and all(
+                    old[key] == record[key]
+                    for key in ("status", "standardized_col_id", "lob_target_id")
+                ):
+                    continue
+                record["provenance_json"] = {
+                    **(record["provenance_json"] or {}),
+                    "approval_mode": "automatic_tier_0",
+                }
+                governance = {"guardrails": []}
+            else:
+                governance = evaluate_record(
+                    connection, record, request, prepared_policy, version, old
+                )
+                evaluations.append({"source_header_id": record["source_header_id"], **governance})
+                if dry_run:
+                    continue
+                validate_approval(
+                    record,
+                    governance,
+                    not sheet_attestation
+                    and (
+                        approval_mode == "bulk"
+                        or sum(item["status"] in {"approved", "no_mapping"} for item in requests)
+                        > 1
+                    ),
+                )
+                record["provenance_json"] = {
+                    **(record["provenance_json"] or {}),
+                    "governance": governance,
+                }
             if workspace.get("output_schema_id"):
                 record["provenance_json"]["output_schema"] = {
                     "id": workspace["output_schema_id"],
@@ -618,8 +659,14 @@ def save_mapping_decisions(
                 mapping_event(old, governed),
                 mapping_snapshot(old) if old else None,
                 mapping_snapshot(governed),
-                {"bulk_operation": len(requests) > 1, "selected_count": len(requests)},
+                {
+                    "bulk_operation": len(requests) > 1,
+                    "selected_count": len(requests),
+                    **({"approval_mode": "automatic_tier_0"} if automatic_tier0 else {}),
+                },
                 version["catalogue_version_id"],
+                actor_type="system" if automatic_tier0 else "user",
+                actor_id=approver_id or "local_user",
             )
             for rule in governance["guardrails"]:
                 if rule.get("override_reason"):

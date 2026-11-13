@@ -1,0 +1,95 @@
+{
+  "output_schema_id": "MEDICAID_PROVIDER_DEMOGRAPHICS_V2",
+  "fields": [
+    {
+      "canonical_name": "DIRECTORY_PRINT_INDICATOR",
+      "target": "DirectoryPrintIndicator",
+      "domain": "Provider Network",
+      "data_type": "boolean",
+      "definition": "Flag indicating whether the provider should appear in the printed provider directory. This is a directory publication flag, separate from accepting new patients or enrollment status.",
+      "aliases": ["DirectoryPrint Indicator", "Directory Print Indicator", "Directory Print", "Print In Directory", "Directory Listing Indicator", "Publish In Directory"],
+      "examples": ["Yes", "No", "Y", "N"],
+      "rule": "Normalize configured yes/no values. Do not infer directory participation from enrollment or new-patient status."
+    },
+    {
+      "canonical_name": "AGE_RESTRICTIONS",
+      "target": "AgeRestrictions",
+      "domain": "Provider Network",
+      "data_type": "string",
+      "definition": "Patient age limits or age range accepted by the provider, such as ages 0-18, 18+, or all ages. This is a practice restriction, separate from the provider's age or date of birth. Preserve the supplied range as text.",
+      "aliases": ["Age Restrictions", "Patient Age Restrictions", "Patient Age Range", "Accepted Age Range", "Age Range Accepted", "Patient Age Limits"],
+      "examples": ["0-18", "18+", "All ages"],
+      "rule": "Trim whitespace and preserve the supplied age range as text. Do not invent age limits or convert to a date of birth."
+    },
+    {
+      "canonical_name": "BILLING_ADDRESS_TYPE",
+      "target": "BillingAddressType",
+      "domain": "Billing Location",
+      "data_type": "string",
+      "definition": "Address type or purpose recorded for the provider's billing address. Separate from the practice or service address type.",
+      "aliases": ["Billing Address Type", "Billing Location Type", "Billing Addr Type"],
+      "examples": ["Billing", "Remittance"],
+      "rule": "Trim whitespace and preserve configured billing address type values."
+    },
+    {
+      "canonical_name": "BILLING_ADDRESS_LINE_1",
+      "target": "BillingAddressLine1",
+      "domain": "Billing Location",
+      "data_type": "string",
+      "definition": "First street address line or PO box of the provider's billing address. Separate from the physical practice or service street address.",
+      "aliases": ["Billing Address 1", "Billing Address Line 1", "Billing Addr 1", "Billing Street Address", "Billing Street 1", "Bill To Address 1"],
+      "examples": ["PO Box 100", "900 Example Billing Road"],
+      "rule": "Trim whitespace. Preserve billing street address or PO box as provided."
+    },
+    {
+      "canonical_name": "BILLING_ADDRESS_LINE_2",
+      "target": "BillingAddressLine2",
+      "domain": "Billing Location",
+      "data_type": "string",
+      "definition": "Second billing address line, such as suite, unit, floor or department. Separate from billing street line 1 and the practice or service address line 2.",
+      "aliases": ["Billing Address 2", "Billing Address Line 2", "Billing Addr 2", "Billing Suite", "Billing Unit", "Bill To Address 2"],
+      "examples": ["Suite 200", "Department 5"],
+      "rule": "Trim whitespace and preserve the supplied second billing address line."
+    },
+    {
+      "canonical_name": "BILLING_CITY",
+      "target": "BillingCity",
+      "domain": "Billing Location",
+      "data_type": "string",
+      "definition": "City or municipality of the provider's billing address. Separate from the city of the physical practice or service location.",
+      "aliases": ["Billing City", "Billing Address City", "Bill To City", "Billing Municipality"],
+      "examples": ["Dallas", "Austin"],
+      "rule": "Trim whitespace and preserve billing city text."
+    },
+    {
+      "canonical_name": "BILLING_STATE",
+      "target": "BillingState",
+      "domain": "Billing Location",
+      "data_type": "string",
+      "definition": "State or jurisdiction of the provider's billing address, such as TX. Separate from the provider's service location state, licensing state and roster state.",
+      "aliases": ["Billing State", "Billing State Code", "Billing Address State", "Bill To State"],
+      "examples": ["TX", "NY"],
+      "rule": "Trim whitespace. Normalize billing state only through configured mappings."
+    },
+    {
+      "canonical_name": "BILLING_ZIP_CODE",
+      "target": "BillingZipCode",
+      "domain": "Billing Location",
+      "data_type": "string",
+      "definition": "Postal ZIP or ZIP+4 of the provider's billing address. Keep leading zeros. Separate from the practice or service location ZIP code.",
+      "aliases": ["Billing ZIP", "Billing ZIP Code", "Billing Postal Code", "Billing ZIP+4", "Bill To ZIP"],
+      "examples": ["07801", "07801-1234"],
+      "rule": "Trim whitespace and preserve leading zeros and ZIP+4 as text."
+    },
+    {
+      "canonical_name": "BILLING_COUNTY_CODE",
+      "target": "BillingCountyCode",
+      "domain": "Billing Location",
+      "data_type": "string",
+      "definition": "County code or county identifier associated with the provider's billing address. Separate from the county code of the physical practice or service address. Preserve leading zeros.",
+      "aliases": ["Billing County Code", "Billing County", "Billing Address County", "Bill To County Code"],
+      "examples": ["001", "113"],
+      "rule": "Trim whitespace and preserve the supplied billing county identifier as text."
+    }
+  ]
+}
