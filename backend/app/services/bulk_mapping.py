@@ -1,7 +1,8 @@
-"""Checkpointed sheet jobs; existing per-header bounded decisions, never auto-approval."""
+"""Checkpointed sheet jobs and atomic sheet approvals."""
 
 import copy
 import json
+import logging
 import math
 import time
 from collections import Counter
@@ -20,8 +21,12 @@ from app.reasoning.decision import decide_header
 from app.reasoning.provenance import build_ai_provenance, digest
 from app.reasoning.service import input_identity
 from app.semantic.config import load_semantic_settings
+from app.semantic.hybrid import retrieval_evidence
 from app.semantic.retrieval import prepare_retrieval, retrieve_prepared
 from app.services.sheet_workflow import encode, require_confirmed, sheet_lock
+
+TIER0_APPROVER = "Agent-Mapper (Tier 0)"
+logger = logging.getLogger(__name__)
 
 
 def get_run(connection, run_id, lock=False):
@@ -99,6 +104,11 @@ def run_metrics(run):
 def public_run(run):
     return {
         **run,
+        "approval_mode": (
+            (run.get("approved_snapshot") or {}).get("approval_mode", "manual")
+            if run["status"] == "approved"
+            else None
+        ),
         "metrics": (run.get("approved_snapshot") or {}).get("metrics") or run_metrics(run),
     }
 
@@ -487,6 +497,10 @@ def _process_run_single(factory, run_id, embed, jev, qwen):
             provenance = build_ai_provenance(
                 result, settings, retrieval["semantic_index_version_id"]
             )
+            provenance["retrieval_evidence"] = [
+                {"canonical_id": c["canonical_id"], "rank": c["rank"], **retrieval_evidence(c)}
+                for c in retrieval["candidates"]
+            ]
             provenance.update(
                 qwen_attempt_count=(result.get("qwen") or {}).get("attempt_count", 0),
                 qwen_status=(result.get("qwen") or {}).get("status"),
@@ -552,18 +566,7 @@ def _process_run_single(factory, run_id, embed, jev, qwen):
                     )
             persist_rows(connection, run_id, records, "running")
             connection.commit()
-    with factory() as connection:
-        persist_rows(connection, run_id, records, "draft")
-        append_event(
-            connection,
-            run_id,
-            "source_sheet",
-            sheet_id,
-            "mapping_run_completed",
-            metadata={"run_id": run_id, **run_metrics({"rows": records})},
-            actor_type="system",
-        )
-        connection.commit()
+    finish_run(factory, run_id, sheet_id, records, "one_header")
 
 
 def validate_run(connection, run_id, version):
@@ -685,6 +688,15 @@ def save_draft(connection, run_id, version, edits):
         raise
 
 
+def resolve_run_memory(connection, run):
+    from app.db.memory import resolve_sheet
+    from app.memory.config import load_overlap_threshold
+
+    return resolve_sheet(
+        connection, run["config"]["file_id"], run["source_sheet_id"], load_overlap_threshold()
+    )
+
+
 def evaluate_run(connection, run):
     file_id, sheet_id = run["config"]["file_id"], run["source_sheet_id"]
     require_confirmed(connection, file_id, sheet_id, run["extraction_revision"])
@@ -694,10 +706,7 @@ def evaluate_run(connection, run):
         {**r, "status": "no_mapping" if r.get("decision_kind") == "no_mapping" else "approved"}
         for r in run["rows"]
     ]
-    from app.db.memory import resolve_sheet
-    from app.memory.config import load_overlap_threshold
-
-    memory = resolve_sheet(connection, file_id, sheet_id, load_overlap_threshold())
+    memory = resolve_run_memory(connection, run)
     prepared = prepare_policy(connection, workspace, requests, memory, sheet_id)
     result = []
     for record in requests:
@@ -706,6 +715,82 @@ def evaluate_run(connection, run):
         governance = evaluate_record(connection, record, record, prepared, version)
         result.append({"source_header_id": record["source_header_id"], **governance})
     return result, workspace
+
+
+def all_tier0_decisions(records):
+    return bool(records) and all(
+        row["processing_status"] == "done"
+        and row["status"] == "draft"
+        and row["tier_used"] == "tier_0"
+        and (
+            (
+                row["decision_kind"] == "mapping"
+                and row["standardized_col_id"]
+                and row["lob_target_id"]
+            )
+            or (
+                row["decision_kind"] == "no_mapping"
+                and row["standardized_col_id"] is None
+                and row["lob_target_id"] is None
+            )
+        )
+        and not any(
+            row.get(key)
+            for key in (
+                "error",
+                "memory_conflict",
+                "manual_override",
+                "rule_overrides",
+                "conflict_resolution",
+            )
+        )
+        for row in records
+    )
+
+
+def finish_run(factory, run_id, sheet_id, records, mode):
+    def complete(connection, attempt_auto):
+        if attempt_auto:
+            lock_catalogue(connection, "Shared")
+            lock_memory(connection)
+        sheet_lock(connection, sheet_id)
+        run = get_run(connection, run_id, lock=True)
+        if run["status"] not in {"queued", "running"}:
+            return
+        require_confirmed(
+            connection, run["config"]["file_id"], sheet_id, run["extraction_revision"]
+        )
+        persist_rows(connection, run_id, records, "draft")
+        append_event(
+            connection,
+            run_id,
+            "source_sheet",
+            sheet_id,
+            "mapping_run_completed",
+            metadata={"run_id": run_id, "mode": mode, **run_metrics({"rows": records})},
+            actor_type="system",
+            actor_id=None,
+        )
+        if attempt_auto and all_tier0_decisions(records):
+            publish_approval(
+                connection, get_run(connection, run_id), TIER0_APPROVER, automatic=True
+            )
+        connection.commit()
+
+    attempt_auto = all_tier0_decisions(records)
+    try:
+        with factory() as connection:
+            complete(connection, attempt_auto)
+    except (HTTPException, ValueError) as error:
+        if not attempt_auto or (
+            isinstance(error, HTTPException) and error.status_code not in {409, 422}
+        ):
+            raise
+        # Approval validation may roll back the transaction. Keep the completed proposals
+        # as a draft for manual review, without publishing any partial approval.
+        logger.warning("Tier 0 automatic approval deferred for run %s", run_id)
+        with factory() as connection:
+            complete(connection, False)
 
 
 def approve_run(connection, run_id, version, reviewer):
@@ -719,12 +804,70 @@ def approve_run(connection, run_id, version, reviewer):
             connection.rollback()
             return public_run(run)
         run = validate_run(connection, run_id, version)
-        if run_metrics(run)["unresolved"] or any(r.get("error") for r in run["rows"]):
-            raise HTTPException(
-                409, "Every confirmed header needs a reviewed decision before approval."
-            )
-        if run["catalogue_version_id"] != current_version(connection)["catalogue_version_id"]:
-            raise HTTPException(409, "Catalogue changed. Explicitly rerun mapping before approval.")
+        if run["status"] == "approved":
+            raise HTTPException(409, "Approved revisions are immutable. Use Edit Mapping.")
+        result = publish_approval(connection, run, reviewer)
+        connection.commit()
+        return result
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def publish_approval(connection, run, reviewer, automatic=False):
+    """Validate and publish using the caller's catalogue, memory and sheet locks."""
+    run_id = run["run_id"]
+    approval_mode = "automatic_tier_0" if automatic else "manual"
+    actor = {"actor_type": "system" if automatic else "user", "actor_id": reviewer}
+    if automatic and not all_tier0_decisions(run["rows"]):
+        return None
+    if run_metrics(run)["unresolved"] or any(r.get("error") for r in run["rows"]):
+        raise HTTPException(
+            409, "Every confirmed header needs a reviewed decision before approval."
+        )
+    if run["catalogue_version_id"] != current_version(connection)["catalogue_version_id"]:
+        if automatic:
+            return None
+        raise HTTPException(409, "Catalogue changed. Explicitly rerun mapping before approval.")
+    if automatic:
+        # Recheck exact approved memory under the same locks used to publish. The
+        # manual review policy (including sample types) does not run on this path.
+        workspace = get_mapping_workspace(
+            connection, run["config"]["file_id"], run["source_sheet_id"], run["extraction_revision"]
+        )
+        evaluations = []
+        memory = resolve_run_memory(connection, run)
+        current = {r["source_header_id"]: r for r in memory["suggestions"]}
+        for proposal in run["rows"]:
+            evidence = current.get(proposal["source_header_id"], {})
+            if (
+                evidence.get("resolution") != "matched"
+                or evidence.get("tier") != "tier_0"
+                or any(
+                    evidence.get(key) != proposal[key]
+                    for key in (
+                        "decision_kind",
+                        "standardized_col_id",
+                        "lob_target_id",
+                    )
+                )
+            ):
+                return None
+        # Keep the exact historical evidence that was still valid at publication time.
+        run = {
+            **run,
+            "rows": [
+                {
+                    **r,
+                    "provenance_json": {
+                        **(r.get("provenance_json") or {}),
+                        **current[r["source_header_id"]]["provenance"],
+                    },
+                }
+                for r in run["rows"]
+            ],
+        }
+    else:
         evaluations, workspace = evaluate_run(connection, run)
         blocked = [e for e in evaluations if any(g["result"] == "block" for g in e["guardrails"])]
         soft = [
@@ -737,81 +880,103 @@ def approve_run(connection, run_id, version, reviewer):
                 409,
                 "Resolve blockers and supply reasons for overrideable warnings before approval.",
             )
-        old = {r["source_header_id"]: r for r in workspace["decisions"]}
-        requests = [
-            {
-                "source_header_id": r["source_header_id"],
-                "standardized_col_id": r["standardized_col_id"],
-                "lob_target_id": r["lob_target_id"],
-                "status": "no_mapping" if r["decision_kind"] == "no_mapping" else "approved",
-                "revision_number": old.get(r["source_header_id"], {}).get("revision_number", 0),
-                "rule_overrides": r.get("rule_overrides", []),
-                "lob_target_override": True,
-            }
-            for r in run["rows"]
-        ]
-        if {h["source_header_id"] for h in workspace["headers"]} != {
-            r["source_header_id"] for r in requests
-        }:
-            raise HTTPException(409, "Approval requires all current headers, exactly once.")
-        saved = save_mapping_decisions(
-            connection,
-            run["config"]["file_id"],
-            run["source_sheet_id"],
-            requests,
-            expected_revision=run["extraction_revision"],
-            commit=False,
-            sheet_attestation=True,
-            proposal_records={r["source_header_id"]: r for r in run["rows"]},
-        )
-        snapshot = {
-            "headers": workspace["headers"],
-            "decisions": saved["decisions"],
-            "metrics": run_metrics(run),
-            "reviewer": reviewer,
-            "extraction_revision": run["extraction_revision"],
-            "mapping_revision": run["mapping_revision"],
-            "governance": evaluations,
+    old = {r["source_header_id"]: r for r in workspace["decisions"]}
+    requests = [
+        {
+            "source_header_id": r["source_header_id"],
+            "standardized_col_id": r["standardized_col_id"],
+            "lob_target_id": r["lob_target_id"],
+            "status": "no_mapping" if r["decision_kind"] == "no_mapping" else "approved",
+            "revision_number": old.get(r["source_header_id"], {}).get("revision_number", 0),
+            "rule_overrides": r.get("rule_overrides", []),
+            "lob_target_override": True,
         }
-        previous = connection.execute(
-            "SELECT TOP(1) run_id FROM agent_mapper.sheet_mapping_runs "
-            "WHERE source_sheet_id=? AND approved_at IS NOT NULL "
-            "ORDER BY mapping_revision DESC",
-            run["source_sheet_id"],
-        ).fetchone()
-        if previous:
-            append_event(
-                connection,
-                run_id,
-                "source_sheet",
-                run["source_sheet_id"],
-                "mapping_approval_superseded",
-                metadata={"previous_run": str(previous[0]), "new_run": run_id},
-            )
-        connection.execute(
-            "UPDATE agent_mapper.sheet_mapping_runs SET status='approved',"
-            "approved_snapshot_json=?,approved_by=?,approved_at=SYSUTCDATETIME(),"
-            "edit_version=edit_version+1,updated_at=SYSUTCDATETIME() WHERE run_id=?",
-            encode(snapshot),
-            reviewer,
-            run_id,
-        )
+        for r in run["rows"]
+    ]
+    if len(requests) != len(workspace["headers"]) or {
+        h["source_header_id"] for h in workspace["headers"]
+    } != {r["source_header_id"] for r in requests}:
+        raise HTTPException(409, "Approval requires all current headers, exactly once.")
+    proposals = {r["source_header_id"]: r for r in run["rows"]}
+    saved = save_mapping_decisions(
+        connection,
+        run["config"]["file_id"],
+        run["source_sheet_id"],
+        requests,
+        expected_revision=run["extraction_revision"],
+        commit=False,
+        sheet_attestation=True,
+        proposal_records=proposals,
+        automatic_tier0=automatic,
+        approver_id=reviewer,
+    )
+    snapshot_decisions = saved["decisions"]
+    if automatic:
+        # On rerun, the earlier human decision stays intact in the database. The new
+        # snapshot describes this run's exact-match provenance and approval method.
+        snapshot_decisions = [
+            {
+                **decision,
+                "tier_used": "tier_0",
+                "reasoning_summary": proposals[decision["source_header_id"]]["reasoning_summary"],
+                "provenance_json": {
+                    **proposals[decision["source_header_id"]]["provenance_json"],
+                    "approval_mode": approval_mode,
+                    **{
+                        key: value
+                        for key, value in (decision.get("provenance_json") or {}).items()
+                        if key == "output_schema"
+                    },
+                },
+            }
+            for decision in snapshot_decisions
+        ]
+    snapshot = {
+        "headers": workspace["headers"],
+        "decisions": snapshot_decisions,
+        "metrics": run_metrics(run),
+        "reviewer": reviewer,
+        "approval_mode": approval_mode,
+        "extraction_revision": run["extraction_revision"],
+        "mapping_revision": run["mapping_revision"],
+        "governance": evaluations,
+    }
+    previous = connection.execute(
+        "SELECT TOP(1) run_id FROM agent_mapper.sheet_mapping_runs "
+        "WHERE source_sheet_id=? AND approved_at IS NOT NULL "
+        "ORDER BY mapping_revision DESC",
+        run["source_sheet_id"],
+    ).fetchone()
+    if previous:
         append_event(
             connection,
             run_id,
             "source_sheet",
             run["source_sheet_id"],
-            "mapping_sheet_approved",
-            metadata={
-                "run_id": run_id,
-                "snapshot_hash": digest(json.loads(encode(snapshot))),
-                "header_count": len(requests),
-            },
-            actor_id=reviewer,
+            "mapping_approval_superseded",
+            metadata={"previous_run": str(previous[0]), "new_run": run_id},
+            **actor,
         )
-        result = public_run(get_run(connection, run_id))
-        connection.commit()
-        return result
-    except Exception:
-        connection.rollback()
-        raise
+    connection.execute(
+        "UPDATE agent_mapper.sheet_mapping_runs SET status='approved',"
+        "approved_snapshot_json=?,approved_by=?,approved_at=SYSUTCDATETIME(),"
+        "edit_version=edit_version+1,updated_at=SYSUTCDATETIME() WHERE run_id=?",
+        encode(snapshot),
+        reviewer,
+        run_id,
+    )
+    append_event(
+        connection,
+        run_id,
+        "source_sheet",
+        run["source_sheet_id"],
+        "mapping_sheet_approved",
+        metadata={
+            "run_id": run_id,
+            "snapshot_hash": digest(json.loads(encode(snapshot))),
+            "header_count": len(requests),
+            "approval_mode": approval_mode,
+        },
+        **actor,
+    )
+    return public_run(get_run(connection, run_id))

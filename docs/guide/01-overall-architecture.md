@@ -4,6 +4,12 @@
 
 Updated 20 October 2026. Start here for the product, its pages, the backend and the way reviewed work becomes reusable. All examples are fictional.
 
+## Candidate search update — 25 October 2026
+
+Candidate search now combines BM25 word search and header-only cosine over the same allowed fields, best 10 each. RRF merges their positions and keeps final Top-5 for JEV/Qwen. A sheet skips manual approval only when every column reuses an exact Tier 0 decision.
+
+[Examples, window 10 and table flow](09-hybrid-candidate-search.md).
+
 ## The product and its parts
 
 ### What the application gives you
@@ -42,7 +48,7 @@ flowchart LR
 
 An **output schema** is the named set of expected output fields. The current V1 schema is `MEDICAID_PROVIDER_DEMOGRAPHICS_V1`, with 33 fixed canonical/output pairs.
 
-V2 is also available: **32 scalar fields plus 2 repeating fields**, Specialty and Language. V1 keeps its original fixed definitions. Choose V2 before uploading a file with repeated specialties or languages.
+V2 is also available: **41 scalar fields plus 2 repeating fields**, Specialty and Language. This includes the [billing, directory and age additions](../V2-CATALOGUE-AMENDMENTS.md), TIN output name and PROVIDER_TYPE name. V1 keeps its original fixed definitions. Choose V2 before uploading a file with these fields.
 
 ```mermaid
 flowchart LR
@@ -98,7 +104,7 @@ flowchart TD
   Start --> Memory["Check reviewed memory: tiers 0–3"]
   Memory -->|Matched| Draft["Saved mapping draft"]
   Memory -->|Conflict or unsafe header| Manual["Human resolves the row"]
-  Memory -->|No answer| Search["Local Top-K search"]
+  Memory -->|No answer| Search["BM25 + header cosine → RRF → Top-5"]
   Search --> JEV["JEV batches"]
   JEV -->|Clear answer| Draft
   JEV -->|Uncertain or unavailable| Qwen["Qwen batches for unresolved columns"]

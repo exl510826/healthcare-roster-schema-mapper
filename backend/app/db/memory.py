@@ -78,6 +78,7 @@ def sync_mapping_memory(connection, identifiers=None):
             connection,
             """SELECT d.mapping_decision_id,d.revision_number,d.source_header_id,
         d.standardized_col_id,d.lob_target_id,d.status,d.reviewed_at,d.catalogue_version_id,
+        JSON_VALUE(d.provenance_json,'$.approval_mode') AS approval_mode,
         h.source_sheet_id,h.extraction_revision,h.normalized_header,
         f.lob,f.state,f.roster_id,f.provider_name,f.archived
         FROM agent_mapper.mapping_decisions d
@@ -90,7 +91,12 @@ def sync_mapping_memory(connection, identifiers=None):
     ]
     for decision in decisions:
         identifier = str(decision["mapping_decision_id"]).lower()
-        eligible = decision["status"] in {"approved", "no_mapping"} and not decision["archived"]
+        # An automatic copy is an approved output, but not a new independent memory observation.
+        eligible = (
+            decision["status"] in {"approved", "no_mapping"}
+            and not decision["archived"]
+            and decision["approval_mode"] != "automatic_tier_0"
+        )
         # Existing Phase 5 no_mapping rows may have an unknown review timestamp.
         connection.execute(
             "UPDATE agent_mapper.approved_mapping_memory SET active=0, "

@@ -1,10 +1,7 @@
 """Durable checkpoints around bounded provider requests; no business transaction spans inference."""
 
-from uuid import uuid4
-
 from fastapi import HTTPException
 
-from app.db.audit import append_event
 from app.db.catalogue import current_version, lock_catalogue
 from app.db.lob_defaults import defaults_for_catalogue
 from app.db.memory import lock_memory
@@ -14,6 +11,7 @@ from app.reasoning.provenance import build_ai_provenance
 from app.reasoning.service import input_identity
 from app.reasoning.staging import stage_discovery
 from app.semantic.config import load_semantic_settings
+from app.semantic.hybrid import retrieval_evidence
 from app.semantic.retrieval import prepare_retrieval, retrieve_prepared
 from app.services.model_calls import record_model_call
 from app.services.sheet_workflow import require_confirmed
@@ -21,6 +19,10 @@ from app.services.sheet_workflow import require_confirmed
 
 def model_row(row, result, header, context, retrieval, defaults, settings):
     provenance = build_ai_provenance(result, settings, retrieval["semantic_index_version_id"])
+    provenance["retrieval_evidence"] = [
+        {"canonical_id": c["canonical_id"], "rank": c["rank"], **retrieval_evidence(c)}
+        for c in retrieval["candidates"]
+    ]
     provenance.update(
         batch_requests=result["batch_requests"],
         prompt_version=result.get("batch_prompt_version"),
@@ -58,7 +60,7 @@ def model_row(row, result, header, context, retrieval, defaults, settings):
 
 
 def process_batched_run(factory, run_id, embed=None, jev=None, qwen=None, one_batch=False):
-    from app.services.bulk_mapping import get_run, persist_rows, run_metrics
+    from app.services.bulk_mapping import finish_run, get_run, persist_rows
 
     semantic, settings = load_semantic_settings(), load_reasoning_settings()
     with factory() as connection:
@@ -212,16 +214,4 @@ def process_batched_run(factory, run_id, embed=None, jev=None, qwen=None, one_ba
             connection.commit()
         if yielding:
             return
-    with factory() as connection:
-        persist_rows(connection, run_id, records, "draft")
-        append_event(
-            connection,
-            str(uuid4()),
-            "source_sheet",
-            sheet_id,
-            "mapping_run_completed",
-            metadata={"run_id": run_id, "mode": "bounded_batch", **run_metrics({"rows": records})},
-            actor_type="system",
-            actor_id=None,
-        )
-        connection.commit()
+    finish_run(factory, run_id, sheet_id, records, "bounded_batch")

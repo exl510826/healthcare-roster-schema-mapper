@@ -4,6 +4,12 @@
 
 Updated 20 October 2026. This document explains the existing tests and how to run them away from the working database. Documentation verification reads schema metadata and checks links/diagrams; it does not run SQL-mutating tests or paid models.
 
+## Candidate search update — 25 October 2026
+
+Hybrid tests check hand-calculated BM25/RRF, window boundaries, separate scores, output scoping and memory bypass. Cached real embeddings reproduce 134 prior hybrid rankings without model calls: 118 positive cases, 117 Top-5, 105 Top-1. SQL/API/browser tests use `agent_parser_cr001_test` and fake decision models. Working-data counts are checked before/after; intentional catalogue/index writes are recorded separately. See `tests/test_hybrid.py`, `tests/test_hybrid_sql.py`, `ui/tests/e2e/hybrid-retrieval.spec.ts` and `experiments/hybrid_retrieval/verify_production.py`.
+
+[Examples, window 10 and table flow](09-hybrid-candidate-search.md).
+
 ## One feature needs several kinds of checks
 
 Take “Approve File Mapping works.” That contains several questions:

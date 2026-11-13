@@ -7,6 +7,7 @@ from app.reasoning.decision import decide_header
 from app.reasoning.provenance import build_ai_provenance, digest, sign_evidence
 from app.reasoning.sample_context import sample_context
 from app.reasoning.staging import stage_discovery
+from app.semantic.hybrid import retrieval_evidence
 from app.semantic.retrieval import prepare_retrieval, retrieve_sheet
 
 
@@ -75,6 +76,10 @@ def reason_header(
     result = decide_header(header, context, row["candidates"], settings, jev, qwen)
     provenance = build_ai_provenance(result, settings, row["semantic_index_version_id"])
     provenance["semantic_candidate_ids"] = [item["canonical_id"] for item in row["candidates"]]
+    provenance["retrieval_evidence"] = [
+        {"canonical_id": item["canonical_id"], "rank": item["rank"], **retrieval_evidence(item)}
+        for item in row["candidates"]
+    ]
     provenance["similarity_score"] = next(
         (
             item["similarity_score"]

@@ -13,7 +13,7 @@ from typing_extensions import NotRequired, TypedDict
 
 from app.db.audit import append_event
 from app.db.catalogue import rows
-from app.db.source_files import get_source_file, list_source_files
+from app.db.source_files import list_source_files
 from app.services.bulk_mapping import (
     approve_run,
     ensure_run,
@@ -25,7 +25,13 @@ from app.services.bulk_mapping import (
     save_draft,
 )
 from app.services.model_calls import get_model_calls, model_calls_document
-from app.services.sheet_workflow import change_headers, encode, sheet_card, sheet_context
+from app.services.sheet_workflow import (
+    change_headers,
+    encode,
+    sheet_card,
+    sheet_cards,
+    sheet_context,
+)
 from app.validation.mapping import RuleOverride
 
 HeaderAction = TypedDict(
@@ -188,12 +194,10 @@ def create_sheet_workflow_router(
         limit: int = Query(50, ge=1, le=100),
     ):
         with factory() as connection:
-            files = list_source_files(connection, output_schema_id, offset, limit)
-            result = []
-            for item in files:
-                file = get_source_file(connection, item["source_file_id"])
-                result.extend(sheet_card(connection, file, s) for s in file["sheets"])
-            return {"cards": result, "has_more": len(files) == limit}
+            files = list_source_files(
+                connection, output_schema_id, offset, limit, include_sheets=True
+            )
+            return {"cards": sheet_cards(connection, files), "has_more": len(files) == limit}
 
     path = "/files/{file_id}/sheets/{sheet_id}/workflow"
 
@@ -291,6 +295,26 @@ def create_sheet_workflow_router(
                 }
                 for item in found
             ]
+
+    @router.get("/sheet-runs/auto-approvals")
+    def recent_auto_approvals(response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        with factory() as connection:
+            return rows(
+                connection,
+                """SELECT TOP(50) LOWER(CONVERT(varchar(36),r.run_id)) AS run_id,
+                LOWER(CONVERT(varchar(36),f.source_file_id)) AS file_id,
+                LOWER(CONVERT(varchar(36),s.source_sheet_id)) AS sheet_id,
+                r.extraction_revision,f.original_filename AS filename,s.sheet_name,
+                CONVERT(varchar(33),r.approved_at,126)+'Z' AS approved_at
+                FROM agent_mapper.sheet_mapping_runs r
+                JOIN agent_mapper.source_sheets s ON s.source_sheet_id=r.source_sheet_id
+                JOIN agent_mapper.source_files f ON f.source_file_id=s.source_file_id
+                WHERE r.status='approved' AND f.archived=0
+                AND r.approved_at>=DATEADD(minute,-15,SYSUTCDATETIME())
+                AND JSON_VALUE(r.approved_snapshot_json,'$.approval_mode')='automatic_tier_0'
+                ORDER BY r.approved_at DESC,r.run_id DESC""",
+            )
 
     @router.get("/sheet-runs/{run_id}")
     def result(run_id: UUID):

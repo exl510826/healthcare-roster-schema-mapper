@@ -7,6 +7,23 @@ Database: `agent_parser`. Schema: `agent_mapper`. **24 tables, 40 foreign keys.*
 
 Start with the flow below. The grouped diagrams explain the main relationships. The final sections contain every foreign key and every physical column, so you can look up details without reading the whole reference.
 
+## V2 catalogue update — 27 October 2026
+
+V2 now has 43 field definitions. TIN, PROVIDER_TYPE, Directory Print Indicator, Age Restrictions
+and separate billing addresses use the same table relationships shown here. Migrations 017/018
+add or update catalogue rows, aliases, allowed targets and value rules, then create a new catalogue
+version. Rebuilding the local index creates matching search vectors. No new physical tables or
+foreign keys are needed. Existing mapping, approved-memory and Tier-3 references keep their stable
+IDs; saved historical snapshots remain unchanged.
+
+[Field names, examples and the UI-to-table flow](V2-CATALOGUE-AMENDMENTS.md).
+
+## Candidate search update — 25 October 2026
+
+Hybrid search adds no table or foreign key. `canonical_columns` supplies clearer meanings; `canonical_aliases` supplies alternate words. Output/applicability tables scope both searches. `canonical_embeddings` and `semantic_index_versions` supply compatible vectors. BM25/RRF run in Python. `sheet_mapping_runs.rows_json` saves branch ranks/scores, RRF and method; `mapping_decisions.provenance_json` retains evidence on approval. Query/index identity is `v3-header-rrf10`. Migration 016 records meanings/catalogue changes; rebuild stores compatible canonical vectors.
+
+[Examples, window 10 and table flow](guide/09-hybrid-candidate-search.md).
+
 ## What one upload becomes
 
 ```mermaid

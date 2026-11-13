@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import ManualMapping from '../src/ManualMapping';
 import SemanticSettings from '../src/SemanticSettings';
+import SemanticCandidates from '../src/SemanticCandidates';
 import { getMapping, saveMappings } from '../src/mappingApi';
 import type { MappingData } from '../src/mappingApi';
 import { retrieveSemantic } from '../src/semanticApi';
@@ -90,4 +91,16 @@ it('Settings rebuild and refresh are explicit actions', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Rebuild Index' }));
   await waitFor(() => expect(catalogueRequest).toHaveBeenCalledWith('semantic/rebuild', { method: 'POST' }));
   expect(await screen.findByText('Ready', { exact: true })).toBeVisible();
+});
+
+it('shows hybrid ranks and independent cosine scores without changing AI stars', () => {
+  const hybrid = { ...candidate('npi', 1), similarity_score: .54, retrieval_method: 'bm25-cosine-rrf-v1',
+    retrieval_window: 10, rrf_constant: 60, rrf_score: 1 / 61, cosine_rank: 11,
+    bm25_rank: 1, bm25_score: 2.4, cosine_contributed: false, bm25_contributed: true };
+  render(<SemanticCandidates result={{...result.rows[0], candidates: [hybrid]}} selectedId={null}
+    select={vi.fn()} noMapping={vi.fn()} disabled={false} />);
+  const chip = screen.getByRole('button', {name: /NPI.*Hybrid rank 1/});
+  expect(chip).toHaveTextContent('Cosine 0.540');
+  expect(chip).toHaveTextContent('BM25 #1 · Cosine #11 · RRF 0.0164');
+  expect(chip).toHaveAttribute('title', expect.stringContaining('not mapping confidence'));
 });

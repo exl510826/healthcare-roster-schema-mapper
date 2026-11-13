@@ -21,9 +21,9 @@ def build_jev_payload(header, context, candidates, settings):
         "state": context.get("state"),
         "candidates": [
             {
-                key: item[key][:160]
+                key: item[key][:320]
                 if key == "business_definition"
-                else item[key][:120]
+                else item[key][:320]
                 if key == "description"
                 else item[key]
                 for key in (

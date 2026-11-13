@@ -90,8 +90,9 @@ def display_filename(file, sheet, kind):
     )
 
 
-def sheet_card(connection, file, sheet):
-    state = state_for(connection, sheet["source_sheet_id"])
+def project_sheet_card(file, sheet, facts):
+    from app.services.bulk_mapping import run_metrics
+
     revision = sheet.get("current_extraction_revision", 0)
     valid = bool(
         file.get("status") == "parsed"
@@ -101,36 +102,27 @@ def sheet_card(connection, file, sheet):
         and sheet.get("min_header_revision") == revision
         and sheet.get("max_header_revision") == revision
     )
-    saved = bool(valid and state["confirmed_revision"] == revision and not state["rejected"])
-    runs = rows(
-        connection,
-        "SELECT TOP(1) run_id,status,mapping_revision,extraction_revision "
-        "FROM agent_mapper.sheet_mapping_runs WHERE source_sheet_id=? "
-        "AND extraction_revision=? ORDER BY mapping_revision DESC",
-        sheet["source_sheet_id"],
-        revision,
+    rejected = bool(facts.get("rejected"))
+    saved = bool(valid and facts.get("confirmed_revision") == revision and not rejected)
+    kind = facts.get("sheet_type") or inferred_sheet_type(sheet["sheet_name"])
+    current_facts = facts.get("extraction_revision") == revision
+    reuse = (
+        json.loads(facts["reused_from"])
+        if saved and current_facts and facts.get("reused_from")
+        else None
     )
-    kind = state["sheet_type"] or inferred_sheet_type(sheet["sheet_name"])
-    reuse = None
-    if saved:
-        confirmation = connection.execute(
-            "SELECT snapshot_json FROM agent_mapper.header_confirmations "
-            "WHERE source_sheet_id=? AND extraction_revision=?",
-            sheet["source_sheet_id"],
-            revision,
-        ).fetchone()
-        reuse = json.loads(confirmation[0]).get("reused_from") if confirmation else None
     mapping = None
-    if runs:
-        from app.services.bulk_mapping import get_run, public_run
-
-        run = public_run(get_run(connection, str(runs[0]["run_id"]).lower()))
+    if current_facts and facts.get("run_id"):
+        metrics = json.loads(facts["approved_metrics"] or "null")
         mapping = {
-            "run_id": run["run_id"],
-            "status": run["status"],
-            "mapping_revision": run["mapping_revision"],
-            "metrics": run["metrics"],
-            "approved_at": run["approved_at"],
+            "run_id": str(facts["run_id"]).lower(),
+            "status": facts["run_status"],
+            "mapping_revision": facts["mapping_revision"],
+            "metrics": metrics or run_metrics({"rows": json.loads(facts["run_rows"])}),
+            "approved_at": facts["approved_at"],
+            "approval_mode": (facts["approval_mode"] or "manual")
+            if facts["run_status"] == "approved"
+            else None,
         }
     return {
         "source_file_id": file["source_file_id"],
@@ -143,7 +135,7 @@ def sheet_card(connection, file, sheet):
         "source_lob": file.get("source_lob"),
         "output_schema_id": file.get("output_schema_id"),
         "header_status": "rejected"
-        if state["rejected"]
+        if rejected
         else "headers_saved"
         if saved
         else "extracted_unconfirmed"
@@ -153,11 +145,58 @@ def sheet_card(connection, file, sheet):
         "revision": revision,
         "header_row": sheet["selected_header_row"],
         "header_count": sheet.get("header_count", 0),
-        "rejection_reason": state["rejection_reason"],
-        "state_version": state["state_version"],
+        "rejection_reason": facts.get("rejection_reason"),
+        "state_version": facts.get("state_version") or 0,
         "mapping": mapping,
         "header_reuse": reuse,
     }
+
+
+def load_card_facts(connection, file_ids):
+    if not file_ids:
+        return {}
+    placeholders = ",".join("?" for _ in file_ids)
+    found = rows(
+        connection,
+        f"""SELECT s.source_sheet_id,s.current_extraction_revision AS extraction_revision,
+        w.confirmed_revision,w.rejected,w.sheet_type,
+        w.rejection_reason,w.state_version,
+        JSON_QUERY(h.snapshot_json,'$.reused_from') AS reused_from,
+        r.run_id,r.run_status,r.mapping_revision,r.approved_at,r.approval_mode,r.approved_metrics,
+        r.run_rows
+        FROM agent_mapper.source_sheets s
+        LEFT JOIN agent_mapper.sheet_workflows w ON w.source_sheet_id=s.source_sheet_id
+        LEFT JOIN agent_mapper.header_confirmations h ON h.source_sheet_id=s.source_sheet_id
+            AND h.extraction_revision=s.current_extraction_revision
+        OUTER APPLY (
+            SELECT TOP(1) run_id,status AS run_status,mapping_revision,approved_at,
+                JSON_VALUE(approved_snapshot_json,'$.approval_mode') AS approval_mode,
+                JSON_QUERY(approved_snapshot_json,'$.metrics') AS approved_metrics,
+                CASE WHEN NULLIF(JSON_QUERY(approved_snapshot_json,'$.metrics'),'{{}}') IS NULL
+                    THEN rows_json END AS run_rows
+            FROM agent_mapper.sheet_mapping_runs
+            WHERE source_sheet_id=s.source_sheet_id
+                AND extraction_revision=s.current_extraction_revision
+            ORDER BY mapping_revision DESC
+        ) r
+        WHERE s.source_file_id IN ({placeholders})""",
+        *file_ids,
+    )
+    return {str(item["source_sheet_id"]).lower(): item for item in found}
+
+
+def sheet_cards(connection, files):
+    facts = load_card_facts(connection, [file["source_file_id"] for file in files])
+    return [
+        project_sheet_card(file, sheet, facts.get(sheet["source_sheet_id"], {}))
+        for file in files
+        for sheet in file["sheets"]
+    ]
+
+
+def sheet_card(connection, file, sheet):
+    facts = load_card_facts(connection, [file["source_file_id"]])
+    return project_sheet_card(file, sheet, facts.get(sheet["source_sheet_id"], {}))
 
 
 def require_confirmed(connection, file_id, sheet_id, revision):

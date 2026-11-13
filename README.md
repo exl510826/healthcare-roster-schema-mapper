@@ -13,7 +13,7 @@ Healthcare providers send the same information under different names: `Rendering
 | Surname | PROVIDER_LAST_NAME | LastName |
 | Internal Comment | No valid mapping, if the operator confirms | — |
 
-The current implementation supports **Medicaid Provider Demographics V1**, with **33 defined output fields**. **V2** adds repeating Specialty and Language fields using numbered targets such as `Specialty_2` and `Provider_language_42`; V1 remains available. A person reviews and approves each sheet's mapping before export. The result is a mapping report in Excel or JSON; transforming all source data rows into a new roster is outside the current scope.
+The current implementation supports **Medicaid Provider Demographics V1**, with **33 defined output fields**. **V2** adds repeating Specialty and Language fields using numbered targets such as `Specialty_2` and `Provider_language_42`; V1 remains available. A sheet is automatically approved only when every column reuses an exact Tier 0 decision. Other sheets require review before export. The result is a mapping report in Excel or JSON; transforming all source data rows into a new roster is outside the current scope.
 
 ## What we are building
 
@@ -21,7 +21,7 @@ A local-first workspace that makes repeated roster onboarding faster, while keep
 
 - **Confirm the right headers.** Upload Excel or CSV, inspect the sheet, and save the header row. Identical files can reuse a previous valid header confirmation.
 - **Reuse approved knowledge.** Check previous layouts, roster-specific decisions, similar rosters, and a reviewed shared dictionary before using AI.
-- **Get help with unfamiliar columns.** Find likely standard fields using semantic search, ask JEV in batches, then send unresolved columns to local Qwen.
+- **Get help with unfamiliar columns.** Combine word search (BM25) and header-only cosine using RRF: best 10 per search, final Top-5. Ask JEV in batches, then send unresolved columns to local Qwen.
 - **Review with evidence.** Search mapping dropdowns, inspect candidate scores and model requests/responses, retry unresolved columns, and see exactly what blocks approval.
 - **Keep a record.** Save drafts, preserve older revisions, track approvals, and export the approved mapping.
 
@@ -29,7 +29,8 @@ A local-first workspace that makes repeated roster onboarding faster, while keep
 flowchart LR
     A[Excel / CSV] --> B[Confirm headers]
     B --> C[Reuse approved mappings]
-    C --> D[Help with remaining columns: search → JEV → Qwen]
+    C -->|All columns Tier 0| F[Export mapping]
+    C -->|Otherwise| D[Check remaining columns: search → JEV → Qwen]
     D --> E[Human review and approval]
     E --> F[Export mapping]
     E --> G[Approved knowledge for future files]
@@ -58,7 +59,7 @@ No Docker or SQL username/password is required for the supported Windows Authent
 These instructions use the feature branch containing the current workflow:
 
 ```powershell
-git clone --branch feature/cr-001-separate-header-detection https://github.com/SNEHILUPADHYAY007/healthcare-roster-schema-mapper.git
+git clone --branch feature/hybrid-retrieval-and-documentation https://github.com/SNEHILUPADHYAY007/healthcare-roster-schema-mapper.git
 Set-Location healthcare-roster-schema-mapper
 ```
 
@@ -107,7 +108,7 @@ npm.cmd ci
 Set-Location ..
 ```
 
-The migration command creates or updates the `agent_mapper` tables and installs the **33-field V1 catalogue**. It does not create sample uploads or approved test mappings. There is no need to run demo reset, certification, or legacy seed commands to start using the app.
+The migration command creates or updates the `agent_mapper` tables and installs **V1 (33 fields)** and **V2 (43 field definitions, including repeating Language and Specialty)** with their business definitions. It does not create sample uploads or approved test mappings. There is no need to run demo reset, certification, or legacy seed commands to start using the app.
 
 ### 5. Prepare local suggestions
 
@@ -159,7 +160,7 @@ Rendering NPI,Given Name,Surname,Internal Comment
 2. Review the header row, click **Extract Headers**, then **Save Header**.
 3. Open **Mapping Workspace** and click **Start Mapping** for the sheet. It shows progress as saved knowledge and available models are checked.
 4. Review the mapping grid. Use the dropdowns to select the standard fields in the example table above. For `Internal Comment`, choose `NO_VALID_MAPPING` if no output field applies. A fresh database has no previous approved file mappings; suggestions depend on the configured models and still need your review.
-5. **Save Draft**, enter a reviewer name, and **Approve File Mapping**. If approval is disabled, the explanation beside it identifies what needs attention and highlights affected columns.
+5. If the sheet is marked **Auto-approved (Tier 0)**, skip to export. Otherwise, **Save Draft**, enter a reviewer name, and **Approve File Mapping**. If approval is disabled, the explanation beside it identifies what needs attention and highlights affected columns.
 6. Download the approved **Mapping Excel** or **Mapping JSON** report from **Mapping History**. Reopen it later to inspect the saved decisions and revisions.
 
 **Mapping Workspace** tracks progress. **Header Detection History** owns header review. **Mapping History** owns mapping review and exports. **Canonical Columns** contains field definitions, and **Settings** shows configuration and index status.
@@ -196,6 +197,7 @@ Local startup logs are in `.local/backend.stderr.log` and `.local/frontend.stder
 ## Go deeper
 
 - [Scalar/vector examples and V2 setup](docs/guide/08-scalar-vector-fields.md): repeating fields, wildcard templates, and automatic occurrence selection.
+- [V2 catalogue changes](docs/V2-CATALOGUE-AMENDMENTS.md): new fields, updated output names, and a workbook for testing.
 
 - [Complete application explanation](docs/AGENT-MAPPER-EXPLAINED.md): architecture, tiers, vectors, AI examples, and every table.
 - [Visual database walkthrough](docs/ui/backend-tables-walkthrough.html): download and open the HTML file to follow records through all 24 tables.

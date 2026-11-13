@@ -4,6 +4,12 @@
 
 Updated 20 October 2026. This describes the current five-page UI, header score explanations, and whole-sheet approval. Examples are fictional.
 
+## Candidate search update — 25 October 2026
+
+Top-K shows **Hybrid rank**, a separate **Cosine** score, BM25/cosine positions and RRF score. Hover over a candidate for more evidence. Settings shows **Window per search: 10** and **Final Top-K: 5** by default. JEV/Qwen stars still show advice; old saved runs keep their original labels.
+
+[Examples, window 10 and table flow](09-hybrid-candidate-search.md).
+
 ## The page order
 
 ```mermaid
@@ -33,6 +39,8 @@ Headers Saved → Mapping Approved → Approved Metrics / Exports
 | LOB Output filter | Loads records for that output context. | No. |
 | Processing stage | Filters pending, approved or attention cases. | No. |
 | Refresh status | Rereads stored progress. | No. |
+
+If a status refresh fails, Mapping Workspace keeps the last loaded cards on screen and shows a warning. It retries automatically, or you can click **Refresh status**.
 | Continue Header Review | Opens the relevant header editor. | Not by itself. |
 | Start Mapping | Opens the confirmed sheet's mapping editor; first entry can start its job. | Creates/processes a draft run, not approval. |
 | Continue/View Mapping | Opens its existing run. | Completed results are reused. |
@@ -275,6 +283,8 @@ The summary includes affected columns even when your search/filter hides their r
 | Checking the saved mapping | Wait for validation of this saved version. Old validation cannot enable a newer draft. |
 | Validation failed or did not cover every column | Read the error and click **Retry validation**. It only reloads checks. |
 | Ready for your approval | The saved draft has no approval blockers. You still decide whether to approve it. |
+
+When every column reuses an exact approved Tier 0 decision, a green **Auto-approved (Tier 0)** notification appears in the top-right corner on any page. It names the workbook and sheet. Choose **View approved mapping** to open the result, or dismiss it. The approval remains visible in Mapping Workspace, Mapping History, and above the mapping grid. The export links are available immediately. Use **Edit Mapping** to make a new draft if you need to correct the result.
 
 An informational warning, such as “source integer; canonical string,” does not automatically block human approval. The box lists the rules that actually prevent approval; Details still shows the other warnings for your review. “31 resolved” means 31 choices exist, not that every choice has passed the approval checks.
 

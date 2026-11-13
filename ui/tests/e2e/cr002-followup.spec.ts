@@ -41,6 +41,90 @@ test.beforeAll(async ({ request }) => {
   expect((await request.get('/api/health')).headers()['x-mapper-test-database']).toBe('agent_parser_cr001_test');
   expect((await request.post('/api/semantic/rebuild')).ok()).toBeTruthy();
 });
+test('exact Tier 0 replay notifies on any page and exposes the saved exports', async ({ page, request }) => {
+  const token = randomUUID().slice(0, 8);
+  const headers = `First Name ${token},Last Name ${token},Routing Note ${token}`;
+  async function roster(label: string, values: string) {
+    const name = `MEDICAID_TX_${token}_${label}_20261018T150000.csv`;
+    const response = await request.post('/api/files', {multipart: {output_schema_id: schema,
+      file: {name, mimeType: 'text/csv', buffer: Buffer.from(`${headers}\n${values}\n`)}}});
+    expect(response.status()).toBe(201);
+    const file = await response.json();
+    const root = `/api/files/${file.source_file_id}/sheets/${file.sheets[0].source_sheet_id}`;
+    await confirm(request, root);
+    return {name, root};
+  }
+  const original = await roster('TierZeroSeed', 'Asha,Rao,Operations');
+  const started = await request.post(original.root + '/workflow/runs', {data: {expected_revision: 1}});
+  expect(started.ok()).toBeTruthy();
+  const path = '/api/sheet-runs/' + (await started.json()).run_id;
+  await expect.poll(async () => (await (await request.get(path)).json()).status).toBe('draft');
+  const run = await (await request.get(path)).json();
+  const draft = await request.put(path, {data: {edit_version: run.edit_version, edits: run.rows.map(
+    (row: {source_header_id: string}, index: number) => ({
+      source_header_id: row.source_header_id,
+      standardized_col_id: ['medicaid.v1.provider_first_name', 'medicaid.v1.provider_last_name'][index] ?? null,
+      no_mapping: index === 2,
+    }),
+  )}});
+  expect(draft.ok()).toBeTruthy();
+  expect((await request.post(path + '/approve', {data: {
+    edit_version: (await draft.json()).edit_version, reviewer: 'Browser test reviewer', attested: true,
+  }})).ok()).toBeTruthy();
+
+  const replay = await roster('TierZeroReplay', '18,Lee,Delivery');
+  const before = await evidence(request);
+  const feedPath = '/api/sheet-runs/auto-approvals';
+  const approvalPosts: string[] = [];
+  page.on('request', req => { if (req.method() === 'POST' && req.url().endsWith('/approve')) approvalPosts.push(req.url()); });
+  await page.goto('/#workspace');
+  const card = page.getByRole('article').filter({has: page.getByRole('heading', {name: replay.name, exact: true})});
+  await card.getByRole('link', {name: 'Start Mapping', exact: true}).click();
+  await expect(page.getByRole('status').filter({hasText: 'Auto-approved (Tier 0).'})).toContainText('All 3 columns reused exact, previously approved decisions.');
+  const notifications = page.getByRole('region', {name: 'Mapping notifications'});
+  await expect(notifications.getByText(replay.name, {exact: true})).toBeVisible();
+  await expect(notifications.getByText(/every column reused a previously approved Tier 0 decision/i)).toBeVisible();
+  await notifications.getByRole('button', {name: 'Dismiss approval notification'}).click();
+  await expect(notifications.getByText(replay.name, {exact: true})).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'Approve File Mapping'})).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'Edit Mapping', exact: true})).toBeEnabled();
+  await page.getByRole('button', {name: 'Details A', exact: true}).click();
+  await expect(page.getByRole('region', {name: 'Policy details'})).toContainText('Manual review checks were not required.');
+  expect(await evidence(request)).toEqual(before);
+  expect(approvalPosts).toEqual([]);
+  const exportHref = await page.getByRole('link', {name: 'Mapping JSON', exact: true}).getAttribute('href');
+  const exported = await request.get(exportHref!);
+  expect(exported.ok()).toBeTruthy();
+  const snapshot = await exported.json();
+  expect(snapshot.approval_mode).toBe('automatic_tier_0');
+  expect(snapshot.governance).toEqual([]);
+  expect(snapshot.metrics.no_mapping).toBe(1);
+  await page.getByRole('link', {name: 'Mapping History', exact: true}).click();
+  const history = page.getByRole('article').filter({has: page.getByRole('heading', {name: replay.name, exact: true})});
+  await expect(history).toContainText('Auto-approved (Tier 0)');
+  await page.getByRole('link', {name: 'Mapping Workspace', exact: true}).click();
+  await expect(card).toContainText('Auto-approved (Tier 0)');
+  const background = await roster('TierZeroBackground', '19,Chen,Dispatch');
+  expect((await request.post(background.root + '/workflow/runs', {data: {expected_revision: 1}})).ok()).toBeTruthy();
+  await expect(page.getByRole('heading', {name: 'Mapping Workspace', exact: true})).toBeVisible();
+  await expect(notifications.getByText(background.name, {exact: true})).toBeVisible();
+  await notifications.getByRole('link', {name: 'View approved mapping', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'Manual Mapping', exact: true})).toBeVisible();
+  await expect(page.getByRole('status').filter({hasText: 'Auto-approved (Tier 0).'})).toBeVisible();
+  const polledAfterReload = page.waitForResponse(response => response.url().endsWith(feedPath) && response.ok());
+  await page.reload();
+  await polledAfterReload;
+  await page.waitForResponse(response => response.url().endsWith(feedPath) && response.ok());
+  await expect(notifications.getByRole('link', {name: 'View approved mapping', exact: true})).toHaveCount(0);
+  // A fresh tab must not announce approvals that were already in history when it opened.
+  const newTab = await page.context().newPage();
+  const initialFeed = newTab.waitForResponse(response => response.url().endsWith(feedPath) && response.ok());
+  await newTab.goto('/#workspace');
+  await initialFeed;
+  await newTab.waitForResponse(response => response.url().endsWith(feedPath) && response.ok());
+  await expect(newTab.getByRole('region', {name: 'Mapping notifications'}).getByRole('link')).toHaveCount(0);
+  await newTab.close();
+});
 test('separate phases, batched providers, both stars, dropdowns, reuse, and observability', async ({ page, request }) => {
   const data = await create(request); const before = await evidence(request);
   await page.goto('/#workspace');

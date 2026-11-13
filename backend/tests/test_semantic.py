@@ -71,18 +71,9 @@ def test_query_context_is_fixed_instruction_and_no_samples():
     }
     query = build_query_context(header, context)
     assert query == build_query_context(header, context)
-    for text in (
-        "prov_eff_dt",
-        "prov eff dt",
-        "date",
-        "npi",
-        "term dt",
-        "MEDICAID",
-        "TX",
-        "Example",
-        "R123",
-    ):
-        assert text in query
+    assert query.endswith("Query: prov_eff_dt")
+    for text in ("prov eff dt", "npi", "term dt", "MEDICAID", "TX", "Example", "R123"):
+        assert text not in query
     assert "NEVER_EMBED_THIS" not in query
     assert query.startswith("Instruct: Retrieve the canonical healthcare roster column")
 

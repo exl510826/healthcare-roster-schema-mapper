@@ -141,8 +141,8 @@ def qwen_batch_prompt(items, context):
                     {
                         "canonical_id": c["canonical_id"],
                         "canonical_name": c["canonical_name"],
-                        "description": c.get("description", "")[:120],
-                        "business_definition": c.get("business_definition", "")[:120],
+                        "description": c.get("description", "")[:320],
+                        "business_definition": c.get("business_definition", "")[:320],
                         "data_type": c.get("data_type"),
                         "rank": c.get("rank"),
                         "aliases": [a[:40] for a in c.get("aliases", [])[:3]],

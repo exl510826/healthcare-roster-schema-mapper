@@ -6,7 +6,10 @@ from dotenv import dotenv_values
 from app.config import ENV_FILE
 
 DOCUMENT_VERSION = "v1"
-INSTRUCTION_VERSION = "v2-source-priority"
+INSTRUCTION_VERSION = "v3-header-rrf10"
+RETRIEVAL_VERSION = "bm25-cosine-rrf-v1"
+RETRIEVAL_WINDOW = 10
+RRF_CONSTANT = 60
 INSTRUCTION = (
     "Retrieve the canonical healthcare roster column that best represents "
     "the source column and its context."

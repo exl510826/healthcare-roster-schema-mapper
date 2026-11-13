@@ -6,6 +6,12 @@ Updated 20 October 2026. Follow one fictional file and watch which records appea
 
 For the repeating-field version of this journey, select **Medicaid Provider Demographics V2 — repeating fields**, then use the [mixed scalar/vector CSV](../examples/vector-fields/MEDICAID_TX_RMIXVEC01_ExampleClinic_20261020T100000.csv). Its header is row 1. First Name maps to scalar FirstName; Primary/Secondary/Addl Specialty share PROVIDER_SPECIALTY and use Specialty_1/2/3; Language_42 keeps Provider_language_42. Review the expected results in [the vector guide](08-scalar-vector-fields.md). The [data model](../DATA-MODEL.md#follow-language-42-through-the-tables) follows that column through its actual table links.
 
+## Candidate search update — 25 October 2026
+
+For a new label such as “National Provider Identifier for the clinician”, memory is still tried first. A true miss runs header-only cosine + BM25 (best 10 each), then RRF chooses final Top-5. Review the model advice before approval. Familiar files may reuse reviewed memory and bypass search entirely.
+
+[Examples, window 10 and table flow](09-hybrid-candidate-search.md).
+
 ## Follow one workbook
 
 Assume a new fictional workbook with two sheets:
@@ -199,7 +205,7 @@ The report comes from M1's fixed snapshot. Downloading adds export audit. It doe
 
 If the output and sheet identity also match a usable confirmation, the upload reuses the confirmed header interpretation. The card says Headers Saved/reused. The new file/sheet/header records have new IDs.
 
-It does not copy mapping approval. Its mapping job still passes through normal reviewed memory/rules and human sheet approval.
+It does not copy mapping approval. The mapping job checks approved memory. If every column reuses an exact Tier 0 decision, the sheet is approved directly. Otherwise the normal review rules apply.
 
 ### New timestamp, name or provider values
 

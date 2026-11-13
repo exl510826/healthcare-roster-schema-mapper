@@ -2,9 +2,9 @@ from app.db.memory import resolve_sheet
 from app.db.source_headers import get_source_headers
 from app.memory.config import load_overlap_threshold
 from app.semantic import embeddings
+from app.semantic.hybrid import bm25_index, hybrid_top_k
 from app.semantic.index import current_index, load_index
 from app.semantic.query_context import build_query_context
-from app.semantic.similarity import cosine_top_k
 
 
 def prepare_retrieval(connection, file_id, sheet_id, settings):
@@ -55,6 +55,7 @@ def retrieve_prepared(prepared, settings, embed=None):
     retrieved = {}
     if source and prepared["index"]:
         try:
+            lexical = bm25_index(prepared["columns"])
             values = embed(
                 [build_query_context(header, prepared["memory"]["context"]) for header in source],
                 settings,
@@ -62,8 +63,9 @@ def retrieve_prepared(prepared, settings, embed=None):
             if len(values) != len(source):
                 raise ValueError("Invalid query embedding count.")
             for header, query in zip(source, values, strict=True):
-                retrieved[header["source_header_id"]] = cosine_top_k(
-                    query, prepared["vectors"], settings["top_k"]
+                retrieved[header["source_header_id"]] = hybrid_top_k(
+                    query, header, prepared["columns"], prepared["vectors"],
+                    settings["top_k"], lexical,
                 )
         except Exception:
             retrieved = {}

@@ -18,7 +18,7 @@ def fixture_embeddings(texts, settings):
             (
                 word
                 for word in ["npi", "first name", "last name", "tax id", "birth"]
-                if word in lowered
+                if word in lowered or (word == "npi" and "national provider identifier" in lowered)
             ),
             None,
         )
