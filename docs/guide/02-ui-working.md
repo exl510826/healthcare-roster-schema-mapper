@@ -319,7 +319,7 @@ The page shows the active output version, initially V2. **Manage output versions
 
 ### Import, export and version history
 
-Choose **Add Standard Column** to open a dialog. Enter the field details, choose its output field, and select **Save Standard Column**. If a value needs fixing, the dialog keeps what you entered and shows the error beside the save button.
+Choose **Add Standard Column** to open a dialog. Enter the standard column details and the new LOB target, which is the field name in the output file. For example, type `EXAMPLE_DIRECTORY_CODE` as the standard name and `ExampleDirectoryCode` as the LOB target name. Save once to create both. If a value needs fixing, the dialog keeps what you entered and shows the error beside the save button.
 
 **Import catalogue** and **Output format** are below the tables. Choose **Download sample** to see how to link a standard column to its output field. Edit the sample and upload it to save both together. For example, the sample links `EXAMPLE_DIRECTORY_CODE` to the output field `ExampleDirectoryCode`. You can also import a CSV with standard columns only. In CSV, write multiple aliases as `NPI Number|Provider NPI`. Use **Download all staging rows (CSV)** in **Tier 3 Review** to export entries awaiting review.
 
@@ -339,7 +339,6 @@ Creating a numbered vector instance is operational work, so it does not create a
 | Semantic retrieval | Model/revision/dimension/index state/Top-K. | Refresh semantic status and Rebuild Index. |
 | AI recommendations | Local-only mode, JEV key/enabled state, Qwen/routing configuration. | Backend-controlled configuration, not an in-browser secret editor. |
 | Governance policy | Rule/calibration versions and 1% target. | Reference/retry on read failure. |
-| LOB targets | Current target reference. | Management is on Canonical Columns. |
 
 Use the **All staged entries**, **Pending**, **Approved**, or **Rejected** cards to switch lists. Production allows one entry per normalized header across all versions. For example, if `given name` is approved for V2, move it back to staging before approving `Given Name` for V3. The action stops Tier 3 from using the old entry and records the change in the audit trail.
 

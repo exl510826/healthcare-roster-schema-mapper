@@ -453,8 +453,18 @@ def check_scoped_ids(records, key, previous_rows, scoped_ids):
 
 
 def save_lob_target(connection, record, schema, scoped_ids):
-    if schema and record["lob"] != schema["source_lob"]:
-        raise HTTPException(422, "The LOB must match the active output version.")
+    if schema:
+        if record["lob"].casefold() != schema["source_lob"].casefold():
+            raise HTTPException(422, f"Enter {schema['source_lob']} for this output format.")
+        if connection.execute(
+            "SELECT 1 FROM agent_mapper.lob_targets WHERE output_schema_id=? "
+            "AND lob_target_name=? AND lob_target_id<>?",
+            schema["output_schema_id"],
+            record["lob_target_name"],
+            record["lob_target_id"],
+        ).fetchone():
+            raise HTTPException(409, "This LOB target name already exists in the output format.")
+        record = {**record, "lob": schema["source_lob"]}
     apply_lob(connection, record)
     if schema and record["lob_target_id"] not in scoped_ids:
         schema_id = schema["output_schema_id"]
@@ -506,6 +516,12 @@ def save_records(
         if lob_records:
             # Resolve new defaults against the imported targets in the same transaction.
             previous_lobs = list_lobs(connection)
+            if create_only:
+                existing_ids = {row["lob_target_id"].casefold() for row in previous_lobs}
+                if any(
+                    target["lob_target_id"].casefold() in existing_ids for target in lob_records
+                ):
+                    raise HTTPException(409, "This LOB target ID already exists. Enter a new ID.")
             scoped_lob_ids = {
                 row["lob_target_id"]
                 for row in previous_lobs
@@ -663,6 +679,12 @@ def save_records(
                     actor_id=None,
                 )
             else:
+                if lob_records:
+                    events.extend(
+                        event
+                        for target in result["lob_targets"]
+                        for event in configuration_events(None, target, "lob")
+                    )
                 for entity, identifier, event, before, after in events:
                     append_event(
                         connection,

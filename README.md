@@ -165,7 +165,7 @@ Rendering NPI,Given Name,Surname,Internal Comment
 
 Use **Process a File** to choose an output format and upload a roster. This page opens when you refresh the browser. Open **Observability → File Lifecycle** to see each sheet’s status and pick up where you left off. **Header History** and **Past Mappings** contain saved results and downloads.
 
-**Standard Columns** lists the fields available for mapping. Use **Add Standard Column** to add one field in a dialog. At the bottom of the page, **Import catalogue** offers a sample JSON that links a standard column to its output field. Edit the sample and upload it to add or update both together. **Output format** shows which version new rosters use. Rebuild the semantic index in **System Information** after importing new columns.
+**Standard Columns** lists the fields available for mapping. Use **Add Standard Column** to enter a standard column and its new output field in one dialog. At the bottom of the page, **Import catalogue** offers a sample JSON that links a standard column to its output field. Edit the sample and upload it to add or update both together. **Output format** shows which version new rosters use. Rebuild the semantic index in **System Information** after importing new columns.
 
 **Tier 3 Review** is where you approve or reject staged entries. Select a status card to switch lists. **Download all staging rows (CSV)** exports pending, approved, and rejected entries across all pages. In **Staging entries → Approved**, choose **Move back to staging** to put an approved entry back in Pending. **System Information** contains service diagnostics, model settings, the review policy, and the semantic index.
 

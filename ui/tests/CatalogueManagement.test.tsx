@@ -45,7 +45,7 @@ async function ready() {
 
 it('renders managed records and searches by ID, name and alias through SQL API parameters', async () => {
   await ready();
-  expect(screen.getByText('Version 1')).toBeVisible();
+  expect(screen.queryByText(/Current catalogue|Snapshot SHA-256/)).not.toBeInTheDocument();
   for (const text of ['test.member', 'TEST_MEMBER', 'test member alias']) {
     await userEvent.clear(screen.getByLabelText('Search catalogue'));
     await userEvent.type(screen.getByLabelText('Search catalogue'), text);
@@ -70,7 +70,7 @@ it('sends domain, data type and applicability filters and keeps status cards in 
   expect(screen.getByRole('button', { name: 'Descending' })).toBeVisible();
 });
 
-it('creates a canonical with metadata, alias, abbreviation and LOB applicability', async () => {
+it('creates a canonical with metadata, aliases and a new LOB target entered from scratch', async () => {
   await ready();
   await userEvent.click(screen.getByRole('button', { name: 'Add Standard Column' }));
   const dialog = screen.getByRole('dialog', { name: 'Add Standard Column' });
@@ -78,6 +78,13 @@ it('creates a canonical with metadata, alias, abbreviation and LOB applicability
   await userEvent.type(form.getByLabelText('Canonical ID'), 'test.new');
   await userEvent.type(form.getByLabelText('Canonical Name'), 'NEW');
   await userEvent.type(form.getByLabelText('Domain'), 'Coverage');
+  expect(form.getByLabelText('LOB Target ID')).toHaveValue('');
+  expect(form.getByLabelText('LOB Target Name')).toHaveValue('');
+  expect(form.getByLabelText('LOB', { exact: true })).toHaveValue('');
+  expect(form.queryByLabelText('Default LOB Target')).not.toBeInTheDocument();
+  await userEvent.type(form.getByLabelText('LOB Target ID'), 'test.new.target');
+  await userEvent.type(form.getByLabelText('LOB Target Name'), 'CoverageDate');
+  await userEvent.type(form.getByLabelText('LOB', { exact: true }), 'Test');
   await userEvent.selectOptions(form.getByLabelText('Data Type'), 'date');
   await userEvent.type(form.getByLabelText('Business Definition'), 'A synthetic date');
   await userEvent.type(form.getByLabelText('Negative keywords (one per line)'), 'term\nend');
@@ -87,13 +94,16 @@ it('creates a canonical with metadata, alias, abbreviation and LOB applicability
   await userEvent.click(form.getByRole('button', { name: 'Add alias or abbreviation' }));
   await userEvent.type(form.getByLabelText('Alias text 2'), 'ND');
   await userEvent.selectOptions(form.getByLabelText('Alias type 2'), 'abbreviation');
-  await userEvent.click(form.getByLabelText(/Test LOB/));
   await userEvent.click(form.getByRole('button', { name: 'Save Standard Column' }));
   await screen.findByText('Standard column saved.');
   expect(dialog).not.toBeInTheDocument();
   const call = vi.mocked(fetch).mock.calls.find(([, options]) => options?.method === 'POST');
   const body = JSON.parse(String(call?.[1]?.body));
-  expect(body).toMatchObject({ canonical_id: 'test.new', data_type: 'date', negative_keywords: ['term', 'end'], example_values: ['2000-01-01'], valid_lob_target_ids: ['test.lob'] });
+  expect(body).toMatchObject({
+    canonical_id: 'test.new', data_type: 'date', negative_keywords: ['term', 'end'],
+    example_values: ['2000-01-01'], valid_lob_target_ids: [],
+    lob_target: { lob_target_id: 'test.new.target', lob_target_name: 'CoverageDate', lob: 'Test', active: true },
+  });
   expect(body.alias_records[1].alias_type).toBe('abbreviation');
   expect(body).not.toHaveProperty('catalogue_version_id');
 });
@@ -104,6 +114,7 @@ it('keeps IDs immutable, edits metadata and soft-deactivates/reactivates aliases
   await userEvent.click(screen.getByRole('button', { name: 'Edit test.member' }));
   const form = within(screen.getByRole('form', { name: 'Canonical editor' }));
   expect(form.getByLabelText('Canonical ID')).toHaveAttribute('readonly');
+  expect(form.getByText('Default LOB Target')).toBeVisible();
   await userEvent.click(form.getByLabelText('Alias active 1'));
   await userEvent.click(form.getByLabelText('Alias active 2'));
   await userEvent.click(form.getByLabelText('Alias active 2'));
@@ -125,9 +136,13 @@ it('keeps the standard column dialog and entered values when a save is rejected'
   await userEvent.type(dialog.getByLabelText('Canonical ID'), 'test.member');
   await userEvent.type(dialog.getByLabelText('Canonical Name'), 'TEST_MEMBER');
   await userEvent.type(dialog.getByLabelText('Domain'), 'Member');
+  await userEvent.type(dialog.getByLabelText('LOB Target ID'), 'test.new.target');
+  await userEvent.type(dialog.getByLabelText('LOB Target Name'), 'Member');
+  await userEvent.type(dialog.getByLabelText('LOB', { exact: true }), 'Test');
   await userEvent.click(dialog.getByRole('button', { name: 'Save Standard Column' }));
   expect(await dialog.findByRole('alert')).toHaveTextContent('This ID already exists.');
   expect(dialog.getByLabelText('Canonical ID')).toHaveValue('test.member');
+  expect(dialog.getByLabelText('LOB Target ID')).toHaveValue('test.new.target');
   await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
@@ -155,10 +170,22 @@ it('creates and edits LOB targets with immutable ID', async () => {
   await screen.findByText(/Configuration saved/);
   expect(vi.mocked(fetch).mock.calls.some(([url, options]) => String(url) === '/api/lob-targets' && options?.method === 'POST')).toBe(true);
   await userEvent.click(await screen.findByRole('button', { name: 'Edit test.lob' }));
-  expect(screen.getByLabelText('LOB Target ID')).toHaveAttribute('readonly');
-  await userEvent.type(screen.getByLabelText('Entity'), 'Test entity');
-  await userEvent.click(screen.getByRole('button', { name: 'Save LOB target' }));
-  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url, options]) => String(url).endsWith('lob-targets/test.lob') && options?.method === 'PUT')).toBe(true));
+  const editDialog = screen.getByRole('dialog', { name: 'Edit LOB Target' });
+  const editor = within(editDialog);
+  expect(editor.getByLabelText('LOB Target ID')).toHaveAttribute('readonly');
+  expect(editor.getByLabelText('LOB Target Name')).toHaveFocus();
+  await userEvent.type(editor.getByLabelText('Entity'), 'Test entity');
+  const original = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation((url, options) => options?.method === 'PUT'
+    ? respond({ detail: 'This LOB target name already exists.' }, 409) : original(url, options));
+  await userEvent.click(editor.getByRole('button', { name: 'Save LOB target' }));
+  expect(await editor.findByRole('alert')).toHaveTextContent('This LOB target name already exists.');
+  expect(editor.getByLabelText('Entity')).toHaveValue('Test entity');
+  vi.mocked(fetch).mockImplementation(original);
+  await userEvent.click(editor.getByRole('button', { name: 'Save LOB target' }));
+  await screen.findByText(/Configuration saved/);
+  expect(editDialog).not.toBeInTheDocument();
+  expect(vi.mocked(fetch).mock.calls.some(([url, options]) => String(url).endsWith('lob-targets/test.lob') && options?.method === 'PUT')).toBe(true);
 });
 
 it('shows immutable version history and snapshot detail', async () => {

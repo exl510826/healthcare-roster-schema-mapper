@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { Health, LobTarget } from './api';
+import type { Health } from './api';
 import { useApi } from './useApi';
 import ProcessFile from './ProcessFile';
 import FileLifecycle from './FileLifecycle';
@@ -39,12 +39,6 @@ const navigation = [
     { id: 'system', name: 'System Information', icon: 'ⓘ' },
   ] },
 ] as const;
-function ErrorState({ message, retry }: { message: string; retry: () => void }) {
-  return <div role="alert" className="alert alert-danger d-flex align-items-center justify-content-between gap-3">
-    <span>{message}</span><button className="btn btn-outline-danger btn-sm flex-shrink-0" onClick={retry}>Try again</button>
-  </div>;
-}
-
 function DatabaseStatus() {
   const { result, retry } = useApi<Health>('health');
   return <div className="connection-box">
@@ -55,7 +49,6 @@ function DatabaseStatus() {
 }
 
 function SystemInformation() {
-  const { result, retry } = useApi<LobTarget[]>('lob-targets');
   return <>
     <h1>System Information</h1>
     <p className="page-intro">Check which services are running and manage mapping diagnostics.</p>
@@ -65,11 +58,6 @@ function SystemInformation() {
     <SemanticSettings />
     <ReasoningSettings />
     <PolicySettings />
-    <section className="note-card"><h2>LOB targets</h2><p>Manage LOB targets from Standard Columns → LOB targets.</p>
-      {result.state === 'loading' && <p role="status">Loading LOB targets…</p>}
-      {result.state === 'error' && <ErrorState message={result.message} retry={retry} />}
-      {result.state === 'success' && (result.data.length === 0 ? <p>No LOB targets yet. Run the synthetic seed command.</p> : <ul className="list-group list-group-flush">{result.data.map(target => <li className="list-group-item px-0" key={target.lob_target_id}><strong>{target.lob_target_name}</strong> <span className="source-label ms-2">{target.is_synthetic ? 'Synthetic' : 'Catalogue'}</span><div className="small text-secondary mt-2">LOB: {target.lob} · Entity: {target.entity ?? 'Unspecified'} · State: {target.state ?? 'Unspecified'}</div></li>)}</ul>)}
-    </section>
   </>;
 }
 

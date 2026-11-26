@@ -125,6 +125,15 @@ def create_catalogue_router(connection_factory):
 
         @router.post(path, status_code=201)
         def create(payload: Annotated[dict, Body()], output_schema_id: str | None = None):
+            targets = []
+            if kind == "canonical" and "lob_target" in payload:
+                payload = payload.copy()
+                target = validate_record(payload.pop("lob_target"), "lob")
+                if not target["active"]:
+                    raise HTTPException(422, "The new default LOB target must be active.")
+                targets.append(target)
+                payload["default_lob_target_id"] = target["lob_target_id"]
+                payload["valid_lob_target_ids"] = [target["lob_target_id"]]
             record = validate_record(payload, kind)
             with connection_factory() as connection:
                 return db.save_records(
@@ -134,6 +143,7 @@ def create_catalogue_router(connection_factory):
                     True,
                     f"Added {record['canonical_id' if kind == 'canonical' else 'lob_target_id']}",
                     output_schema_id=output_schema_id,
+                    lob_records=targets,
                 )
 
         @router.put(path + "/{identifier}")

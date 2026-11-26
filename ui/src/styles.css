@@ -176,7 +176,7 @@ h1 { font-size: clamp(29px, 3vw, 43px); line-height: 1.16; letter-spacing: -1.5p
 .catalogue-alias-row { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; margin-bottom: .75rem; }
 .catalogue-alias-row > label:first-child { flex: 1 1 200px; }
 .catalogue-errors { white-space: pre-wrap; }
-.catalogue-version code, .catalogue-hash { overflow-wrap: anywhere; }
+.catalogue-hash { overflow-wrap: anywhere; }
 .catalogue-snapshot { max-height: 450px; overflow: auto; }
 .catalogue-panel td { overflow-wrap: anywhere; }
 .catalogue-management-table { min-width: 960px; }

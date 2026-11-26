@@ -1,0 +1,38 @@
+{
+  "lob_targets": [
+    {
+      "lob_target_id": "medicare.enrollment.ptan.target",
+      "lob_target_name": "PTAN",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.enrollment.pecos_pac_id.target",
+      "lob_target_name": "PECOS_ASCT_CNTL_ID",
+      "lob": "MEDICARE"
+    }
+  ],
+  "canonical_columns": [
+    {
+      "canonical_id": "medicare.enrollment.ptan",
+      "canonical_name": "MEDICARE_PTAN",
+      "description": "Medicare provider or supplier billing identifier issued upon enrollment.",
+      "domain": "Medicare Enrollment",
+      "data_type": "string",
+      "aliases": ["Provider Transaction Access Number", "Medicare Billing Number"],
+      "abbreviations": ["PTAN"],
+      "default_lob_target_id": "medicare.enrollment.ptan.target",
+      "valid_lob_target_ids": ["medicare.enrollment.ptan.target"]
+    },
+    {
+      "canonical_id": "medicare.enrollment.pecos_pac_id",
+      "canonical_name": "MEDICARE_PECOS_PAC_ID",
+      "description": "Ten-digit identifier that PECOS assigns to an individual or organization.",
+      "domain": "Medicare Enrollment",
+      "data_type": "string",
+      "aliases": ["PECOS Associate Control ID"],
+      "abbreviations": ["PAC ID"],
+      "default_lob_target_id": "medicare.enrollment.pecos_pac_id.target",
+      "valid_lob_target_ids": ["medicare.enrollment.pecos_pac_id.target"]
+    }
+  ]
+}
