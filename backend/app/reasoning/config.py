@@ -6,6 +6,8 @@ from dotenv import dotenv_values
 from app.config import ENV_FILE
 from app.semantic.config import load_semantic_settings
 
+TYPESAFE_JEV_BASE_URL = "https://api.typesafe.ai"
+
 
 def load_reasoning_settings(environment=None):
     supplied = os.environ if environment is None else environment
@@ -15,8 +17,8 @@ def load_reasoning_settings(environment=None):
     result = {
         "local_only": str(values.get("LOCAL_ONLY", "false")).lower() == "true",
         "jev_enabled": str(values.get("JEV_ENABLED", "true")).lower() == "true",
-        "jev_key": values.get("JEVMODEL_API_KEY", ""),
-        "jev_base_url": values.get("JEV_BASE_URL", "https://jevmodel.org").rstrip("/"),
+        "jev_key": values.get("TYPESAFE_API_KEY", ""),
+        "jev_base_url": values.get("JEV_BASE_URL", TYPESAFE_JEV_BASE_URL).rstrip("/"),
         "jev_model": values.get("JEV_MODEL", "jev-latest"),
         "threshold": float(values.get("JEV_QWEN_ESCALATION_THRESHOLD", "0.80")),
         "margin": float(values.get("JEV_QWEN_ESCALATION_MARGIN", "0.10")),
@@ -38,8 +40,8 @@ def load_reasoning_settings(environment=None):
         result["jev_enabled"] = False
     if not 1 <= result["jev_batch_size"] <= 8 or not 1 <= result["qwen_batch_size"] <= 5:
         raise ValueError("JEV_BATCH_SIZE must be 1..8 and QWEN_BATCH_SIZE must be 1..5.")
-    if result["jev_base_url"] != "https://jevmodel.org":
-        raise ValueError("JEV_BASE_URL must be the approved HTTPS JEV endpoint.")
+    if result["jev_base_url"] != TYPESAFE_JEV_BASE_URL:
+        raise ValueError(f"JEV_BASE_URL must be {TYPESAFE_JEV_BASE_URL}.")
     if not 0 <= result["threshold"] <= 1 or not 0 <= result["margin"] <= 1:
         raise ValueError("JEV routing threshold and margin must be between 0 and 1.")
     if (

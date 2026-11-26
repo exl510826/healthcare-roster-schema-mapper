@@ -292,6 +292,45 @@ def test_imports_all_or_nothing_upsert_exports_and_failed_snapshot(api, monkeypa
     check(api.post("/api/canonical-columns/" + b + "/deactivate"))
 
 
+def test_import_links_new_output_target_and_rolls_back_on_failure(api):
+    schemas = check(api.get("/api/output-schemas"))
+    if not schemas:
+        pytest.skip("Requires a configured output format.")
+    schema = max(schemas, key=lambda item: item["version"])
+    identifier = "test.catalogue." + uuid4().hex
+    target = identifier + ".target"
+    start = version(api)["version_number"]
+
+    def upload(default):
+        payload = {
+            "canonical_columns": [new_column(identifier, default_lob_target_id=default)],
+            "lob_targets": [
+                {
+                    "lob_target_id": target,
+                    "lob_target_name": "ExampleDirectoryCode",
+                    "lob": schema["source_lob"],
+                }
+            ],
+        }
+        return api.post(
+            "/api/catalogue/import",
+            params={"format": "json", "output_schema_id": schema["output_schema_id"]},
+            files={"file": ("catalogue.json", json.dumps(payload).encode())},
+        )
+
+    assert upload("missing.target").status_code == 422
+    assert api.get("/api/lob-targets/" + target).status_code == 404
+    assert api.get("/api/canonical-columns/" + identifier).status_code == 404
+    assert version(api)["version_number"] == start
+
+    imported = check(upload(target))
+    assert imported["version"]["version_number"] == start + 1
+    assert imported["records"][0]["valid_lob_target_ids"] == [target]
+    assert imported["records"][0]["default_lob_target_id"] == target
+    assert imported["lob_targets"][0]["output_schema_id"] == schema["output_schema_id"]
+    assert check(upload(target))["version"]["version_number"] == start + 1
+
+
 def test_mapping_version_history_names_and_inactive_references(api):
     identifier = "test.p4." + uuid4().hex
     target = "test.p4." + uuid4().hex

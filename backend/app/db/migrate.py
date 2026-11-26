@@ -154,6 +154,15 @@ def apply_scripts(connection, directory: Path, kind: str) -> list[str]:
             from app.output_schema.v2_amendments import apply_v2_address_context
 
             apply_v2_address_context(connection)
+        if "019_output_version_and_registry.sql" in pending:
+            from app.output_schema.versions import select_output_version
+
+            latest_schema = connection.execute(
+                "SELECT TOP (1) output_schema_id FROM agent_mapper.output_schemas "
+                "ORDER BY version DESC, created_at DESC, output_schema_id DESC"
+            ).fetchone()
+            if latest_schema:
+                select_output_version(connection, latest_schema[0])
         if kind == "seed" and pending:
             if (
                 connection.execute(

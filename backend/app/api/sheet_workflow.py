@@ -273,7 +273,9 @@ def create_sheet_workflow_router(
         return run
 
     @router.get("/sheet-runs")
-    def history(offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
+    def history(
+        offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100), historical: bool = False
+    ):
         with factory() as connection:
             found = rows(
                 connection,
@@ -281,8 +283,15 @@ def create_sheet_workflow_router(
                 "FROM agent_mapper.sheet_mapping_runs r "
                 "JOIN agent_mapper.source_sheets s ON s.source_sheet_id=r.source_sheet_id "
                 "JOIN agent_mapper.source_files f ON f.source_file_id=s.source_file_id "
-                "WHERE f.archived=0 ORDER BY r.created_at DESC,r.run_id "
+                "WHERE f.archived=0 AND (?=0 OR r.status IN ('approved','failed') OR "
+                "(r.status='draft' AND (r.extraction_revision<>s.current_extraction_revision OR "
+                "EXISTS (SELECT 1 FROM agent_mapper.sheet_mapping_runs newer "
+                "WHERE newer.source_sheet_id=r.source_sheet_id "
+                "AND newer.extraction_revision=r.extraction_revision "
+                "AND newer.mapping_revision>r.mapping_revision)))) "
+                "ORDER BY r.created_at DESC,r.run_id "
                 "OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
+                int(historical),
                 offset,
                 limit,
             )

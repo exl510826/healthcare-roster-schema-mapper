@@ -20,7 +20,7 @@ export function approvalReadiness({ run, rows, headers, canonicalNames, checks, 
   const add = (id: string, reason: string) => issues.set(id, new Set([...(issues.get(id) || []), reason]));
   if (busy) messages.push(busy);
   if (processing) messages.push(`Mapping is ${run.status}: ${run.metrics.processed} of ${run.metrics.total} columns processed. Wait for it to finish.`);
-  if (stale) messages.push('This header revision is no longer ready for approval. Open Header Detection, save the current headers, then open their current mapping.');
+  if (stale) messages.push('Open the latest version in Map Columns. If the sheet needs header confirmation, save it in Review Headers first.');
   if (dirty) messages.push('Save Draft to check your latest changes before approving. Previous saved validation results are hidden until you save.');
   if (!reviewer.trim()) messages.push('Enter a reviewer name.');
   if (!processing) {

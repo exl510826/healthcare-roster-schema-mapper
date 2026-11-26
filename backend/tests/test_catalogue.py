@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -89,8 +90,9 @@ def test_import_and_export_round_trip(format):
         if format == "csv"
         else json.dumps({"canonical_columns": [payload]})
     )
-    parsed = parse_import(content.encode(), format)[0]
-    assert parsed == record
+    parsed, targets = parse_import(content.encode(), format)
+    assert parsed == [record]
+    assert targets == []
     if format == "csv":
         assert next(csv.DictReader(io.StringIO(content)))["aliases"] == "Member ID"
 
@@ -105,6 +107,7 @@ def test_import_and_export_round_trip(format):
         (b"canonical_id,canonical_id\na,b", "csv"),
         (b"canonical_id,canonical_name\na,b,c", "csv"),
         (json.dumps([canonical(), canonical()]).encode(), "json"),
+        (json.dumps({"canonical_columns": [canonical()], "lob_targets": {}}).encode(), "json"),
         (
             json.dumps([canonical(), canonical(canonical_id="other", data_type="bad")]).encode(),
             "json",
@@ -124,3 +127,16 @@ def test_lob_validation_and_system_fields():
     assert record["entity"] == "" and record["active"]
     with pytest.raises(HTTPException):
         validate_record({**record, "version_number": 99}, "lob")
+
+
+def test_downloadable_catalogue_sample_links_valid_records():
+    sample = Path(__file__).resolve().parents[2] / "ui/public/catalogue-sample.json"
+    canonicals, targets = parse_import(sample.read_bytes(), "json")
+    assert canonicals[0]["default_lob_target_id"] == targets[0]["lob_target_id"]
+    assert canonicals[0]["valid_lob_target_ids"] == [targets[0]["lob_target_id"]]
+
+    duplicate = {**targets[0], "lob_target_id": targets[0]["lob_target_id"].upper()}
+    payload = {"canonical_columns": [canonical()], "lob_targets": [targets[0], duplicate]}
+    with pytest.raises(HTTPException) as caught:
+        parse_import(json.dumps(payload).encode(), "json")
+    assert caught.value.detail[0]["field"] == "lob_target_id"

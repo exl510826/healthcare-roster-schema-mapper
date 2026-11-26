@@ -112,9 +112,19 @@ def mapping_rows(connection, where, parameters, suffix=""):
 
 def list_history(connection, filters, page=1, page_size=50):
     where, parameters = where_history(filters)
-    total = connection.execute(
-        "SELECT COUNT(*) " + CORE_JOINS + where + " OPTION (LOOP JOIN)", *parameters
-    ).fetchone()[0]
+    count_where, count_parameters = where_history({**filters, "status": None})
+    counts = {
+        status: count
+        for status, count in connection.execute(
+            "SELECT d.status, COUNT(*) "
+            + CORE_JOINS
+            + count_where
+            + " GROUP BY d.status OPTION (LOOP JOIN)",
+            *count_parameters,
+        ).fetchall()
+    }
+    status = filters.get("status")
+    total = counts.get(status, 0) if status else sum(counts.values())
     # Page narrow IDs first. Sorting MAX text payloads can exhaust SQL Express query memory.
     identifiers = [
         str(row[0]).lower()
@@ -143,6 +153,7 @@ def list_history(connection, filters, page=1, page_size=50):
     return {
         "items": items,
         "total": total,
+        "status_counts": counts,
         "page": page,
         "page_size": page_size,
         "audit_boundary": "Before Phase 5, only baseline/current state is guaranteed. "

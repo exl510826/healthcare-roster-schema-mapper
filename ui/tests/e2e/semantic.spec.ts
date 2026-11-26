@@ -74,7 +74,7 @@ test('stale index blocks retrieval while manual mapping remains available', asyn
     await expect(row(page)).toContainText('Semantic retrieval unavailable.');
     await row(page).getByLabel('Canonical A', { exact: true }).selectOption('synthetic.member_id'); await row(page).getByLabel('LOB A', { exact: true }).selectOption('synthetic.demographics'); await save(page, source.scope);
     expect(Object.keys((await (await request.get(source.scope + '/mapping')).json()).decisions[0].provenance_json)).toEqual(['governance']);
-    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await page.getByRole('link', { name: 'System Information', exact: true }).click();
     const settings = page.getByRole('region', { name: 'Semantic retrieval settings', exact: true });
     await expect(settings.getByText('Stale', { exact: true })).toBeVisible({ timeout: 30000 });
     await mkdir(root, { recursive: true }); await settings.screenshot({ path: path.join(root, 'index-stale.png') });

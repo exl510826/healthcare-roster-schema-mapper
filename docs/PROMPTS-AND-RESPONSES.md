@@ -120,7 +120,7 @@ The app also replaces control characters with spaces. It examines up to 256 char
 
 ## 4. JEV: the request we build
 
-**Current request:** `POST https://jevmodel.org/v1/systemone` · requested model `jev-latest`.
+The backend calls TypeSafe at `POST https://api.typesafe.ai/v1/systemone` and requests model `jev-latest`.
 
 The API key goes in the Authorization header; it is not part of the saved prompt. Batch calls also carry an `Idempotency-Key` request ID.
 

@@ -4,9 +4,11 @@ import { catalogueRequest } from './catalogueApi';
 import type { Version } from './catalogueApi';
 import { auditDiff, downloadHistory, emptyHistoryFilters, getHistory, getHistoryDetail, getHistoryEvents } from './historyApi';
 import type { AuditEvent, EventPage, HistoryFilters, HistoryPage, HistoryRecord } from './historyApi';
+import { MetricFilterCards } from './MetricFilters';
 
 const problem = (error: unknown) => error instanceof Error ? error.message : 'History request failed. Please retry.';
 const label = (text: string) => text.split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+const statuses = ['draft', 'approved', 'rejected', 'no_mapping'];
 const dateText = (value: string | null) => value ? new Date(value.endsWith('Z') ? value : value + 'Z').toLocaleString() : 'Not recorded';
 const valueText = (value: unknown) => value === null || value === undefined ? 'No value' : typeof value === 'object' ? JSON.stringify(value) : String(value);
 const fieldLabel: Record<string, string> = { standardized_col_id: 'Standardized column', lob_target_id: 'LOB target', catalogue_version_id: 'Catalogue version', revision_number: 'Revision', reviewed_at: 'Reviewed at', tier_used: 'Tier used', reasoning_summary: 'Reasoning', source_header_id: 'Source header' };
@@ -69,12 +71,18 @@ export default function MappingHistory() {
     try { await downloadHistory(filters, format); setNotice('Exported the audit events for mappings matching these filters. Roster samples are excluded.'); }
     catch (error) { setError(problem(error)); } finally { setExporting(false); }
   }
+  const counts = data?.status_counts;
+  const options = [
+    { value: '', label: 'All decisions', count: counts ? Object.values(counts).reduce((sum, value) => sum + value, 0) : null },
+    ...statuses.map(value => ({ value, label: label(value), count: counts ? counts[value] ?? 0 : null })),
+  ];
   return <>
     <div className="eyebrow">HUMAN REVIEW AND GOVERNANCE</div><h1>Mapping History</h1><p className="page-intro">Inspect saved decisions and their revision timelines, including superseded extractions.</p>
     <p className="catalogue-notice">Before Phase 5, only baseline/current state is guaranteed. Audit history is authoritative from Phase 5 onward. History is read-only.</p>
+    <MetricFilterCards label="Decision history filters" options={options} value={filters.status} onChange={value => filter('status', value)} />
     <section className="note-card history-filters mb-4" aria-label="History filters">
       {([['raw_header', 'Raw header search'], ['filename', 'Filename filter'], ['sheet', 'Sheet filter'], ['canonical_id', 'Canonical ID filter'], ['lob_target_id', 'LOB target ID filter']] as const).map(([key, text]) => <label key={key}>{text}<input className="form-control" value={filters[key]} onChange={event => filter(key, event.target.value)} /></label>)}
-      <label>Status filter<select className="form-select" value={filters.status} onChange={event => filter('status', event.target.value)}><option value="">All statuses</option>{['draft', 'approved', 'rejected', 'no_mapping'].map(status => <option key={status} value={status}>{label(status)}</option>)}</select></label>
+      <label>Status filter<select className="form-select" value={filters.status} onChange={event => filter('status', event.target.value)}><option value="">All statuses</option>{statuses.map(status => <option key={status} value={status}>{label(status)}</option>)}</select></label>
       <label>Catalogue version filter<select className="form-select" value={filters.catalogue_version_id} onChange={event => filter('catalogue_version_id', event.target.value)}><option value="">All versions</option>{versions.map(version => <option key={version.catalogue_version_id} value={version.catalogue_version_id}>Version {version.version_number}</option>)}</select></label>
       <label>Updated from<input className="form-control" type="date" value={filters.start_date} onChange={event => filter('start_date', event.target.value)} /></label><label>Updated through<input className="form-control" type="date" value={filters.end_date} onChange={event => filter('end_date', event.target.value)} /></label>
       <label><input type="checkbox" checked={filters.include_archived === 'true'} onChange={event => filter('include_archived', event.target.checked ? 'true' : '')} /> Include archived demo history</label><button className="btn btn-outline-secondary" onClick={() => { setFilters(emptyHistoryFilters()); setPage(1); setSelected(''); }}>Clear history filters</button>

@@ -260,7 +260,7 @@ These are maximums. A smaller remainder makes a smaller request. JEV batches als
 
 ### JEV's request, using the actual builder
 
-Endpoint: `POST https://jevmodel.org/v1/systemone`.
+The backend calls TypeSafe at `POST https://api.typesafe.ai/v1/systemone` using `TYPESAFE_API_KEY`.
 
 The backend sends the key in its Authorization header and a stable request ID in `Idempotency-Key`. The browser does not receive the key. It is deliberately absent from the example below.
 
@@ -612,7 +612,7 @@ Your configured thresholds may differ. The UI uses the saved thresholds for that
 | Timeout / disabled / malformed response | The factual status; no made-up score. |
 | Input too large | Local/manual fallback without sending an invalid hosted request. |
 
-Older runs may lack some fields. The UI shows unavailable evidence rather than recreating it. JEV's documented response contains a choice, probabilities and confidence; it does not contain free-form written reasoning. See [JEV API documentation](https://jevmodel.org/docs/).
+Older runs may lack some fields. The UI shows unavailable evidence rather than recreating it. TypeSafe JEV returns the chosen field, its confidence, and the probabilities for every option. [TypeSafe API documentation](https://api.typesafe.ai/docs)
 
 ### Four numbers that answer different questions
 
@@ -632,7 +632,7 @@ The maximum false-mapping target is **1%**. It is a validation target, not a pro
 | Approval | Your statement | Main result |
 |---|---|---|
 | Approve File Mapping | “I reviewed all these column choices for this sheet.” | Reviewed decisions, whole-sheet snapshot and eligible memory. |
-| Approve staging entry in Settings | “This discovered meaning is suitable for future files in its scope.” | Active Tier 3 registry knowledge. |
+| Approve a staged entry in Tier 3 Review | “This discovered meaning is suitable for future files in its scope.” | Active Tier 3 registry knowledge. |
 
 A model can create a pending staging entry before sheet approval. It cannot directly insert trusted registry knowledge. Approving the sheet does not automatically promote all staging entries to Tier 3.
 

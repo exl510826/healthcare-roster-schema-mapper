@@ -34,13 +34,12 @@ export default function HeaderDetection({ fileId, initialSheet = '', onDirtyChan
   const inFlight = useRef(false);
   const selectedSheet = file?.sheets.find(sheet => sheet.source_sheet_id === sheetId);
   const stale = headers.length > 0 && (headerRow !== selectedSheet?.selected_header_row);
-  const canMap = !!card?.mapping_enabled && headerRow === card.header_row && !busy && !error;
+  const canMap = !!card?.mapping_enabled && card.source_sheet_id === sheetId && headerRow === card.header_row && !busy && !error;
   useEffect(() => { onDirtyChange?.(!!card && (card.header_status === 'extracted_unconfirmed' || stale)); return () => onDirtyChange?.(false); }, [card, stale, onDirtyChange]);
   useEffect(() => {
     const controller = new AbortController(); setBusy('Loading file…'); setError('');
     getFile(fileId, controller.signal).then(value => {
       if (controller.signal.aborted) return;
-      window.localStorage.setItem('mapper.output', value.output_schema_id || '');
       setFile(value); setSheetId(previous => previous || value.sheets.find(s => s.is_selected)?.source_sheet_id || value.sheets[0]?.source_sheet_id || '');
     }).catch(e => { if (!controller.signal.aborted) setError(message(e)); }).finally(() => { if (!controller.signal.aborted) setBusy(''); });
     return () => controller.abort();
@@ -60,12 +59,12 @@ export default function HeaderDetection({ fileId, initialSheet = '', onDirtyChan
     const row = proposed !== null && Number.isInteger(proposed) && proposed >= 0 ? proposed : sheet?.selected_header_row ?? null;
     Promise.all([getPreview(fileId, sheetId, row, controller.signal), getHeaders(fileId, sheetId, controller.signal), getSheetCard(fileId, sheetId, controller.signal)]).then(([next, saved, state]) => {
       if (controller.signal.aborted) return;
-      setPreview(next); setPreviewWindow(0); setHeaders(saved); setCard(state); setSheetType(state.sheet_type || ''); setHeaderRow(row ?? (next.detection_status === 'confident' ? next.suggested_header_row : null));
+      setPreview(next); setPreviewWindow(0); setHeaders(saved); setCard(state); setSheetType(state.sheet_type || '');
+      setHeaderRow(row ?? state.header_row ?? next.suggested_header_row);
     }).catch(e => { if (!controller.signal.aborted) setError(message(e)); }).finally(() => { if (!controller.signal.aborted) setBusy(''); });
     return () => controller.abort();
   }, [file, fileId, sheetId]);
   function selectHeaderRow(row: number | null) { setHeaderRow(row); window.history.replaceState(null, '', workspaceLink('headers', fileId, sheetId, undefined, row)); }
-  function selectSheet(id: string) { setSheetId(id); window.history.replaceState(null, '', workspaceLink('headers', fileId, id)); }
   async function refreshPreview() {
     setBusy('Loading row preview…'); setError('');
     try { setPreview(await getPreview(fileId, sheetId, headerRow)); setPreviewWindow(value => value + 1); } catch (e) { setError(message(e)); } finally { setBusy(''); }
@@ -78,7 +77,7 @@ export default function HeaderDetection({ fileId, initialSheet = '', onDirtyChan
       let result;
       try { result = await extractRoster(fileId, sheetId, headerRow, controller.signal, false, expected); }
       catch (e) {
-        if (message(e).startsWith('Re-extraction preserves saved mappings') && window.confirm('Create a new extraction revision? Saved mappings will remain available in Mapping History.')) result = await extractRoster(fileId, sheetId, headerRow, controller.signal, true, expected);
+        if (message(e).startsWith('Re-extraction preserves saved mappings') && window.confirm('Save a new version of the headers? Earlier mappings will be available in Past Mappings.')) result = await extractRoster(fileId, sheetId, headerRow, controller.signal, true, expected);
         else throw e;
       }
       setSamplingNotice(result.sampling_notice + (result.sampling_truncated ? ' The remaining rows were not scanned.' : ''));
@@ -92,7 +91,7 @@ export default function HeaderDetection({ fileId, initialSheet = '', onDirtyChan
   async function confirmHeaders() {
     if (!card || inFlight.current) return;
     inFlight.current = true; setBusy('Saving headers…'); setError('');
-    try { await headerAction(card, 'confirm', { header_row: headerRow, ...(sheetType ? { sheet_type: sheetType } : {}) }); onDirtyChange?.(false); window.location.hash = 'header-history'; }
+    try { setCard(await headerAction(card, 'confirm', { header_row: headerRow, ...(sheetType ? { sheet_type: sheetType } : {}) })); onDirtyChange?.(false); }
     catch (e) { setError(message(e)); } finally { inFlight.current = false; setBusy(''); }
   }
   async function rejectSheet() {
@@ -103,41 +102,55 @@ export default function HeaderDetection({ fileId, initialSheet = '', onDirtyChan
     try { await headerAction(card, 'reject', { reason }); onDirtyChange?.(false); window.location.hash = 'header-history'; }
     catch (e) { setError(message(e)); } finally { inFlight.current = false; setBusy(''); }
   }
+  async function reopenSheet() {
+    if (!card || inFlight.current) return;
+    const reason = window.prompt('Why are you reopening this sheet?');
+    if (!reason?.trim()) return;
+    inFlight.current = true; setBusy('Reopening sheet…'); setError('');
+    try { setCard(await headerAction(card, 'reopen', { reason })); }
+    catch (e) { setError(message(e)); } finally { inFlight.current = false; setBusy(''); }
+  }
   return <>
-    <a className="btn btn-outline-primary mb-3" href="#header-history">Back to Header Detection History</a>
-    <div className="eyebrow">HEADER DETECTION</div><h1>Header Detection</h1>
-    <p className="page-intro">Choose one worksheet and one header row, confirm the preview, then extract.</p>
+    <a className="btn btn-outline-primary mb-3" href="#headers">Back to sheets to review</a>
+    <h1>Review Headers</h1>
+    <p className="page-intro">Check the selected row, then extract and save the column names. You can choose a different row if needed.</p>
     {busy && <p role="status"><span className="spinner-border spinner-border-sm me-2" />{busy}</p>}
     {error && <section className="alert alert-danger" role="alert"><strong>Extraction Failed — Retry</strong><p>{error}</p><button className="btn btn-outline-danger" disabled={!!busy} onClick={() => setAttempt(value => value + 1)}>Retry / Review</button></section>}
     {file && <>
       <section className="file-summary" aria-label="Uploaded file"><div><strong>{file.original_filename}</strong><div>{formatSize(file.file_size_bytes)} · {file.file_type.toUpperCase()} · <span data-testid="file-status">{canMap ? 'Header Extracted' : 'Pending · confirm this extraction'}</span></div>{file.filename_parse_status && <p className="small mb-0 mt-2">Roster context: {file.filename_parse_status === 'parsed' ? [file.lob, file.state, file.roster_id, file.provider_name].join(' · ') : 'Filename does not match LOB_state_rosterID_ProviderName_datetime; Tier 1 will be skipped.'}</p>}</div><div><span className="source-label">Stored locally</span>{file.output_schema_id && <p className="small mt-2">Source LOB: {file.source_lob ?? file.lob}<br />Output schema: {file.output_schema_id} · v{file.output_schema_version}</p>}</div></section>
-      {card && <div className="workspace-actions mt-3"><strong>Sheet: {card.sheet_name} · {card.header_status.replaceAll('_', ' ')}</strong><button className="btn btn-outline-danger" disabled={!!busy || card.header_status === 'rejected'} onClick={() => void rejectSheet()}>Reject File</button></div>}
-      {card?.header_status === 'rejected' && <p className="alert alert-danger">This sheet is rejected. Reopen it from Header Detection History before extracting.</p>}
-      {card?.sheet_type_required && <label className="d-block mt-3">Sheet type<select className="form-select" value={sheetType} onChange={e => setSheetType(e.target.value)}><option value="">Select sheet type</option>{['DEMOGRAPHICS', 'ENROLLMENT', 'LOCATIONS', 'OTHER'].map(k => <option key={k}>{k}</option>)}</select></label>}
-      <section className="note-card selection-panel mt-4" aria-label="Sheet and header selection">
-        <div className="row g-4 align-items-end">
-          <div className="col-md-5"><label htmlFor="sheet-selector" className="form-label">Worksheet</label><select className="form-select" id="sheet-selector" value={sheetId} disabled={!!busy} onChange={event => selectSheet(event.target.value)}>{file.sheets.map(sheet => <option key={sheet.source_sheet_id} value={sheet.source_sheet_id}>{sheet.sheet_name}</option>)}</select></div>
-          <div className="col-md-4"><label htmlFor="header-row" className="form-label">Header row <span className="text-secondary">(starts at 1)</span></label><input className="form-control" id="header-row" type="number" min={1} max={(preview?.max_header_row ?? 9999) + 1} value={headerRow === null ? '' : headerRow + 1} disabled={!!busy} placeholder="Choose a row" onChange={event => { const value = event.target.valueAsNumber; selectHeaderRow(Number.isInteger(value) && value >= 1 ? value - 1 : null); }} /></div>
-          <div className="col-md-3"><button className="btn btn-outline-primary w-100" disabled={!!busy || !preview} onClick={() => void refreshPreview()}>Preview selected row</button></div>
+      {selectedSheet && <p className="mt-3 mb-0"><strong>Sheet:</strong> {selectedSheet.sheet_name}</p>}
+      {card?.header_status === 'rejected' && <p className="alert alert-danger mt-3">This sheet was rejected{card.rejection_reason ? `. Reason: ${card.rejection_reason}` : '.'} Reopen it to review the headers again.</p>}
+      <section className="note-card selection-panel mt-4" aria-label="Header row selection">
+        <div className="row g-3 align-items-end">
+          <div className="col-sm-5 col-lg-3"><label htmlFor="header-row" className="form-label">Header row <span className="text-secondary">(starts at 1)</span></label><input className="form-control" id="header-row" type="number" min={1} max={(preview?.max_header_row ?? 9999) + 1} value={headerRow === null ? '' : headerRow + 1} disabled={!!busy} placeholder="Choose a row" onChange={event => { const value = event.target.valueAsNumber; selectHeaderRow(Number.isInteger(value) && value >= 1 ? value - 1 : null); }} /></div>
+          <div className="col-sm-auto"><button className="btn btn-outline-primary" disabled={!!busy || !preview} onClick={() => void refreshPreview()}>Preview selected row</button></div>
         </div>
         {preview && <div className={`detection-note ${preview.detection_status !== 'confident' ? 'uncertain' : ''}`}>
           <strong>{preview.suggested_header_row === null ? 'No header candidate found.' : `Suggested header: row ${preview.suggested_header_row + 1}.`}</strong>{' '}
-          {preview.detection_status === 'confident' ? preview.suggestion_source === 'confirmed_header' ? 'Reused from the database’s confirmed header row. Re-extract only if you want to revise it.' : 'Suggested by structural checks. Confirm the row before extraction.' : preview.detection_status === 'ambiguous' ? 'Ambiguous suggestion — inspect the preview and explicitly choose a row.' : 'Choose a non-blank header row manually.'}
-          {preview.suggested_header_row !== null && <button className="btn btn-sm btn-link" disabled={!!busy} onClick={() => selectHeaderRow(preview.suggested_header_row)}>Use suggested row</button>}
+          {preview.detection_status === 'confident' ? preview.suggestion_source === 'confirmed_header' ? 'Reused from the database’s confirmed header row. Re-extract only if you want to revise it.' : 'Check the column names before extracting.' : preview.detection_status === 'ambiguous' ? 'Ambiguous suggestion. Check the column names and choose another row if needed.' : 'Choose a row that contains column names.'}
+          {preview.suggested_header_row !== null && headerRow !== preview.suggested_header_row && <button className="btn btn-sm btn-link" disabled={!!busy} onClick={() => selectHeaderRow(preview.suggested_header_row)}>Use suggested row</button>}
           {preview.candidate_scores.length > 0 && <details><summary>Header detection scores and reasons</summary><p className="small mt-2">Scores rank the rows using label and layout checks. They are not probabilities. You can always choose a different row.</p><ol className="mb-0">{preview.candidate_scores.map(candidate => <li key={candidate.row_index} className="mb-2"><strong>Row {candidate.row_index + 1}: {candidate.score.toFixed(3)}</strong>{candidate.reasons && <ul>{candidate.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}</li>)}</ol></details>}
         </div>}
       </section>
       {preview && <HeaderRowPreview key={`${sheetId}:${previewWindow}`} fileId={fileId} sheetId={sheetId}
         sheetName={selectedSheet?.sheet_name} preview={preview} startAtTop={previewWindow === 0}
         headerRow={headerRow} busy={!!busy} select={selectHeaderRow} />}
-      <div className="extraction-action"><div><strong>Confirm your selection</strong><p>Extract a draft preview, then press Save Header to confirm it. No mapping is performed here.</p></div><button className="btn btn-primary" disabled={!!busy || headerRow === null || !preview || !preview.rows.length || card?.header_status === 'rejected' || headerRow > preview.max_header_row} onClick={() => void extract()}>{headers.length ? 'Re-extract headers' : 'Extract Headers'}</button></div>
-      {stale && <p className="alert alert-warning" role="status">Selection changed. Extract this sheet and header row before mapping. Previous saved mappings remain in Mapping History.</p>}
+      <div className="extraction-action"><div><strong>Confirm your selection</strong><p>Extract a draft preview, then press Save Header to confirm it.</p></div><button className="btn btn-primary" disabled={!!busy || headerRow === null || !preview || !preview.rows.length || card?.header_status === 'rejected' || headerRow > preview.max_header_row} onClick={() => void extract()}>{headers.length ? 'Re-extract headers' : 'Extract Headers'}</button></div>
+      {stale && <p className="alert alert-warning" role="status">Selection changed. Re-extract the headers before saving. Earlier mappings are available in Past Mappings.</p>}
       {!stale && headers.length > 0 && <><ExtractedHeaders headers={headers} /><p className="sampling-notice">{samplingNotice || 'Limited samples from the stored extraction.'}</p></>}
-      <div className="workspace-actions"><a className="btn btn-outline-primary" href="#header-history">Back</a>
-      <button className="btn btn-success" disabled={!!busy || !card || stale || !headers.length || card.header_status === 'rejected' || (card.sheet_type_required && !sheetType)} onClick={() => void confirmHeaders()}>Save Header</button>
-      {stale && <span>Row selection changed. Re-extract before Save Header.</span>}
-
-      </div>
+      <section className="mt-3" aria-label="Header review actions">
+        {card?.sheet_type_required && card.header_status !== 'rejected' && <label className="d-block mb-3">Sheet type<select className="form-select" value={sheetType} disabled={!!busy} onChange={event => setSheetType(event.target.value)}><option value="">Select sheet type</option>{['DEMOGRAPHICS', 'ENROLLMENT', 'LOCATIONS', 'OTHER'].map(kind => <option key={kind}>{kind}</option>)}</select></label>}
+        <div className="workspace-actions">
+          <button className="btn btn-success" disabled={!!busy || !card || canMap || stale || !headers.length || card.header_status === 'rejected' || (card.sheet_type_required && !sheetType)} onClick={() => void confirmHeaders()}>Save Header</button>
+          {card && (card.header_status === 'rejected'
+            ? <button className="btn btn-outline-primary" disabled={!!busy} onClick={() => void reopenSheet()}>Reopen Sheet</button>
+            : <button className="btn btn-outline-danger" disabled={!!busy} onClick={() => void rejectSheet()}>Reject Sheet</button>)}
+        </div>
+        {canMap && card && <div className="alert alert-success d-flex flex-wrap align-items-center gap-3 mt-3 mb-0">
+          <span role="status">Headers saved. This sheet is ready for mapping.</span>
+          <a className="btn btn-outline-primary" href={`${workspaceLink('mapping', fileId, sheetId, card.revision)}${card.mapping ? `&run=${card.mapping.run_id}` : ''}`}>Go to Mapping</a>
+        </div>}
+      </section>
     </>}
   </>;
 }

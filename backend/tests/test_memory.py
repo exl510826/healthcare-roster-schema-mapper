@@ -1,7 +1,14 @@
+import csv
+import io
 import json
+from contextlib import nullcontext
+from unittest.mock import MagicMock
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from app.api.memory import create_memory_router
 from app.db.tier3 import validate_staging
 from app.memory.config import load_overlap_threshold
 from app.memory.filename_context import context_key, parse_source_filename
@@ -279,3 +286,26 @@ def test_threshold_config_and_staging_scope_validation():
                 "state": "TX",
             }
         )
+
+
+@pytest.mark.parametrize(
+    "entries", [[], [("pending", "Café"), ("approved", "=1+1"), ("rejected", None)]]
+)
+def test_staging_download_returns_all_review_statuses_as_csv(entries):
+    connection = MagicMock()
+    cursor = connection.execute.return_value
+    cursor.description = [("review_status",), ("reasoning_summary",)]
+    cursor.__iter__.return_value = iter(entries)
+    app = FastAPI()
+    app.include_router(create_memory_router(lambda: nullcontext(connection)))
+
+    response = TestClient(app).get("/api/tier3/staging/export")
+
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == 'attachment; filename="tier3-staging.csv"'
+    assert response.headers["content-type"].startswith("text/csv")
+    parsed = list(csv.reader(io.StringIO(response.content.decode("utf-8-sig"))))
+    expected = [["pending", "Café"], ["approved", "'=1+1"], ["rejected", ""]] if entries else []
+    assert parsed == [["review_status", "reasoning_summary"], *expected]
+    (sql,) = connection.execute.call_args.args
+    assert "archived=0" in sql and "OFFSET" not in sql and "WHERE s.review_status" not in sql

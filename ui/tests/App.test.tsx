@@ -16,7 +16,7 @@ beforeEach(() => {
     : String(url).includes('sheet-cards') ? respond({ cards: [], has_more: false })
     : String(url).includes('sheet-runs') ? respond([])
     : String(url).startsWith('/api/files') ? respond([])
-    : String(url).endsWith('/output-schemas') ? respond([])
+    : /^\/api\/output-schemas(?:\?|$)/.test(String(url)) ? respond([])
     : String(url).includes('output-schemas/') ? respond({ source_lob: 'MEDICAID', version: 1, columns: [] })
     : String(url).includes('catalogue/versions') ? respond([])
     : String(url).includes('mapping-history') ? respond({ items: [], total: 0, page: 1, page_size: 50 })
@@ -30,17 +30,46 @@ async function navigate(hash: string) {
 }
 
 describe('application shell', () => {
-  it('renders all five navigation items and supports navigation', async () => {
+  it('groups work, history, and admin links and supports navigation', async () => {
+    window.location.hash = 'workspace';
     render(<App />);
-    expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link').map(link => link.textContent?.replace(/^[▦◷≡⚙]/, ''))).toEqual(['Mapping Workspace', 'Header Detection History', 'Mapping History', 'Canonical Columns', 'Settings']);
-    for (const name of ['Mapping Workspace', 'Header Detection History', 'Mapping History', 'Canonical Columns', 'Settings']) {
-      expect(screen.getByRole('link', { name })).toBeVisible();
+    const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
+    for (const [group, names] of [
+      ['Workspace', ['Process a File', 'Review Headers', 'Map Columns']],
+      ['Observability', ['File Lifecycle']],
+      ['History', ['Header History', 'Past Mappings']],
+      ['Admin', ['Standard Columns', 'Tier 3 Review', 'System Information']],
+    ] as const) {
+      const links = within(nav.getByRole('group', { name: group }));
+      expect(links.getAllByRole('link')).toHaveLength(names.length);
+      for (const name of names) expect(links.getByRole('link', { name })).toBeVisible();
     }
-    await userEvent.click(screen.getByRole('link', { name: 'Canonical Columns' }));
-    expect(await screen.findByRole('heading', { name: 'Canonical Columns' })).toBeVisible();
+    expect(screen.getByRole('link', { name: /Mapper Agent/ })).toBeVisible();
+    const headerIcon = nav.getByRole('link', { name: 'Header History' }).querySelector('svg');
+    const mappingIcon = nav.getByRole('link', { name: 'Past Mappings' }).querySelector('svg');
+    expect(headerIcon).toBeInTheDocument();
+    expect(mappingIcon).toBeInTheDocument();
+    expect(headerIcon?.innerHTML).not.toEqual(mappingIcon?.innerHTML);
+    expect(nav.getByRole('link', { name: 'Process a File' })).toHaveAttribute('aria-current', 'page');
+    await userEvent.click(nav.getByRole('link', { name: 'File Lifecycle' }));
+    expect(await screen.findByRole('heading', { name: 'File Lifecycle' })).toBeVisible();
+    expect(screen.queryByLabelText('Roster file')).not.toBeInTheDocument();
+    await userEvent.click(nav.getByRole('link', { name: 'Review Headers' }));
+    expect(await screen.findByRole('heading', { name: 'Review Headers' })).toBeVisible();
+    expect(screen.queryByLabelText('Roster file')).not.toBeInTheDocument();
+    await userEvent.click(nav.getByRole('link', { name: 'Map Columns' }));
+    expect(await screen.findByRole('heading', { name: 'Map Columns' })).toBeVisible();
+    await userEvent.click(nav.getByRole('link', { name: 'Standard Columns' }));
+    expect(await screen.findByRole('heading', { name: 'Standard Columns' })).toBeVisible();
     await navigate('history');
-    expect(await screen.findByText(/No sheet mapping jobs yet/)).toBeVisible();
+    expect(await screen.findByText('No past mappings on this page.')).toBeVisible();
+    expect(fetch).toHaveBeenCalledWith('/api/sheet-runs?historical=true&offset=0', expect.anything());
     await navigate('settings');
+    expect(screen.getByRole('heading', { name: 'Tier 3 Review' })).toBeVisible();
+    expect(document.title).toBe('Tier 3 Review | Mapper Agent');
+    expect(screen.getByRole('heading', { name: 'Tier 3 curated memory' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Runtime overview' })).not.toBeInTheDocument();
+    await navigate('system');
     expect(screen.getByText('Deterministic memory · human review')).toBeVisible();
   });
 
@@ -69,13 +98,13 @@ describe('application shell', () => {
     : String(url).includes('sheet-cards') ? respond({ cards: [], has_more: false })
     : String(url).includes('sheet-runs') ? respond([])
     : String(url).startsWith('/api/files') ? respond([])
-    : String(url).endsWith('/output-schemas') ? respond([])
+    : String(url).startsWith('/api/output-schemas?') ? respond([])
     : String(url).includes('output-schemas/') ? respond({ source_lob: 'MEDICAID', version: 1, columns: [] })
     : String(url).includes('catalogue/versions') ? respond([])
     : String(url).includes('mapping-history') ? respond({ items: [], total: 0, page: 1, page_size: 50 }) : respond({}, 503));
     window.location.hash = 'canonical'; render(<App />);
     expect(await screen.findByRole('alert')).toHaveTextContent('database is unavailable');
-    vi.mocked(fetch).mockImplementation((url) => String(url).includes('lob-targets') ? respond([]) : respond([column]));
+    vi.mocked(fetch).mockImplementation((url) => /lob-targets|output-schemas/.test(String(url)) ? respond([]) : respond([column]));
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('MEMBER_ID')).toBeVisible();
   });

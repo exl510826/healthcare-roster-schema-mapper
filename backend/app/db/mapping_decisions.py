@@ -174,11 +174,6 @@ def save_mapping_decisions(
         source = require_sheet(connection, file_id, sheet_id)
         if source.get("archived"):
             raise HTTPException(409, "Archived demo mappings are read-only.")
-        if source.get("output_schema_id"):
-            from app.output_schema.catalogue import schema_details
-
-            if not schema_details(connection, source["output_schema_id"])["active"]:
-                raise HTTPException(409, "The selected output schema is inactive.")
         headers = {header["source_header_id"] for header in workspace["headers"]}
         canonicals = {column["canonical_id"] for column in workspace["canonical_columns"]}
         lobs = {target["lob_target_id"] for target in workspace["lob_targets"]}

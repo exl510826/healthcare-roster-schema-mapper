@@ -29,7 +29,7 @@ it('shows the exact hard-block reason and never suggests overriding a hard rule'
 it.each([
  [{busy:'Saving draft…'},'Saving draft…'],
  [{processing:true,run:{...run,status:'running'}},'Mapping is running'],
- [{stale:true},'header revision'],
+ [{stale:true},'latest version in Map Columns'],
  [{dirty:true},'Save Draft to check your latest changes'],
  [{reviewer:'  '},'Enter a reviewer name'],
  [{validationLoaded:false},'Checking the saved mapping'],

@@ -6,7 +6,7 @@ export function workspaceLink(view = '', file = '', sheet = '', revision?: numbe
   if (revision !== undefined) query.set('revision', String(revision));
   if (row !== undefined && row !== null) query.set('row', String(row));
   if (output !== undefined) query.set('output', output);
-  return `#${view === 'headers' ? 'header-history' : view === 'mapping' ? 'history' : 'workspace'}${query.size ? `?${query}` : ''}`;
+  return `#${view === 'headers' ? 'headers' : view === 'mapping' ? 'mapping' : 'workspace'}${query.size ? `?${query}` : ''}`;
 }
 
 export function extractionQuery(revision?: number) {

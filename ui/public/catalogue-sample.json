@@ -1,0 +1,21 @@
+{
+  "lob_targets": [
+    {
+      "lob_target_id": "example.directory_code.target",
+      "lob_target_name": "ExampleDirectoryCode",
+      "lob": "MEDICAID"
+    }
+  ],
+  "canonical_columns": [
+    {
+      "canonical_id": "example.directory_code",
+      "canonical_name": "EXAMPLE_DIRECTORY_CODE",
+      "description": "An example code for a provider directory entry.",
+      "domain": "Directory",
+      "data_type": "string",
+      "aliases": ["Directory Code"],
+      "default_lob_target_id": "example.directory_code.target",
+      "valid_lob_target_ids": ["example.directory_code.target"]
+    }
+  ]
+}

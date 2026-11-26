@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-function readRoute() {
-  const [page = 'workspace', query = ''] = window.location.hash.slice(1).split('?');
+function readRoute(hash = window.location.hash) {
+  const [segment = 'workspace', query = ''] = hash.slice(1).split('?');
   const params = new URLSearchParams(query);
-  return { page: ['workspace', 'canonical', 'history', 'header-history', 'settings'].includes(page) ? page : 'workspace',
-    file: params.get('file') ?? '', view: params.get('view') ?? '',
+  const file = params.get('file') ?? '';
+  const view = params.get('view') ?? '';
+  // Older links put the file editor under Workspace or History.
+  const page = file ? (view === 'mapping' ? 'mapping' : 'headers')
+    : ['workspace', 'file-lifecycle', 'headers', 'mapping', 'canonical', 'history', 'header-history', 'settings', 'system'].includes(segment) ? segment : 'workspace';
+  return { page, file, view,
     sheet: params.get('sheet') ?? '', run: params.get('run') ?? '', revision: Number(params.get('revision') || 0) };
 }
 
 export default function useMappingNavigation() {
-  const [route, setRoute] = useState(readRoute);
+  const navigation = window.performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
+  const resetOnReload = useRef(navigation?.type === 'reload');
+  const [route, setRoute] = useState(() => readRoute(resetOnReload.current ? '#workspace' : window.location.hash));
   const dirty = useRef(false);
   const acceptedUrl = useRef(window.location.href);
   const onDirtyChange = useCallback((next: boolean) => {
@@ -17,6 +23,11 @@ export default function useMappingNavigation() {
     if (next) acceptedUrl.current = window.location.href;
   }, []);
   useEffect(() => {
+    if (resetOnReload.current) {
+      window.history.replaceState(window.history.state, '', '#workspace');
+      acceptedUrl.current = window.location.href;
+      resetOnReload.current = false;
+    }
     const confirm = () => !dirty.current || window.confirm('Discard unsaved edits and leave this workspace?');
     const click = (event: MouseEvent) => {
       const anchor = event.target instanceof Element ? event.target.closest('a') : null;

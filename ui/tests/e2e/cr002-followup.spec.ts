@@ -77,7 +77,7 @@ test('exact Tier 0 replay notifies on any page and exposes the saved exports', a
   const feedPath = '/api/sheet-runs/auto-approvals';
   const approvalPosts: string[] = [];
   page.on('request', req => { if (req.method() === 'POST' && req.url().endsWith('/approve')) approvalPosts.push(req.url()); });
-  await page.goto('/#workspace');
+  await page.goto('/#file-lifecycle');
   const card = page.getByRole('article').filter({has: page.getByRole('heading', {name: replay.name, exact: true})});
   await card.getByRole('link', {name: 'Start Mapping', exact: true}).click();
   await expect(page.getByRole('status').filter({hasText: 'Auto-approved (Tier 0).'})).toContainText('All 3 columns reused exact, previously approved decisions.');
@@ -99,17 +99,17 @@ test('exact Tier 0 replay notifies on any page and exposes the saved exports', a
   expect(snapshot.approval_mode).toBe('automatic_tier_0');
   expect(snapshot.governance).toEqual([]);
   expect(snapshot.metrics.no_mapping).toBe(1);
-  await page.getByRole('link', {name: 'Mapping History', exact: true}).click();
+  await page.getByRole('link', {name: 'Past Mappings', exact: true}).click();
   const history = page.getByRole('article').filter({has: page.getByRole('heading', {name: replay.name, exact: true})});
   await expect(history).toContainText('Auto-approved (Tier 0)');
-  await page.getByRole('link', {name: 'Mapping Workspace', exact: true}).click();
+  await page.getByRole('link', {name: 'File Lifecycle', exact: true}).click();
   await expect(card).toContainText('Auto-approved (Tier 0)');
   const background = await roster('TierZeroBackground', '19,Chen,Dispatch');
   expect((await request.post(background.root + '/workflow/runs', {data: {expected_revision: 1}})).ok()).toBeTruthy();
-  await expect(page.getByRole('heading', {name: 'Mapping Workspace', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'File Lifecycle', exact: true})).toBeVisible();
   await expect(notifications.getByText(background.name, {exact: true})).toBeVisible();
   await notifications.getByRole('link', {name: 'View approved mapping', exact: true}).click();
-  await expect(page.getByRole('heading', {name: 'Manual Mapping', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Map Columns', exact: true})).toBeVisible();
   await expect(page.getByRole('status').filter({hasText: 'Auto-approved (Tier 0).'})).toBeVisible();
   const polledAfterReload = page.waitForResponse(response => response.url().endsWith(feedPath) && response.ok());
   await page.reload();
@@ -128,10 +128,11 @@ test('exact Tier 0 replay notifies on any page and exposes the saved exports', a
 test('separate phases, batched providers, both stars, dropdowns, reuse, and observability', async ({ page, request }) => {
   const data = await create(request); const before = await evidence(request);
   await page.goto('/#workspace');
-  await expect(page.getByRole('heading', {name: 'Mapping Workspace', exact: true})).toBeVisible();
-  await expect(page.getByLabel('Roster file')).toHaveCount(0);
+  await expect(page.getByRole('heading', {name: 'Process a File', exact: true})).toBeVisible();
+  await expect(page.getByLabel('Roster file')).toBeEnabled();
   const nav = page.getByRole('navigation', {name: 'Main navigation'});
-  await expect(nav.getByRole('link')).toHaveText(['▦Mapping Workspace', '◷Header Detection History', '◷Mapping History', '≡Canonical Columns', '⚙Settings']);
+  await expect(nav.getByRole('link')).toHaveText(['▦Process a File', '≡Review Headers', '⇄Map Columns', '◷File Lifecycle', 'Header History', 'Past Mappings', '≡Standard Columns', '✓Tier 3 Review', 'ⓘSystem Information']);
+  await nav.getByRole('link', {name: 'File Lifecycle', exact: true}).click();
   const observed = page.getByRole('article').filter({has: page.getByRole('heading', {name: data.payload.name, exact: true})});
   await expect(observed).toContainText('Mapping Locked');
   await confirm(request, data.root);
@@ -149,41 +150,45 @@ test('separate phases, batched providers, both stars, dropdowns, reuse, and obse
   expect(after.qwen_batches.slice(before.qwen_batches.length).map((b: string[]) => b.length)).toEqual([3, 2]);
   const run = new URLSearchParams(page.url().split('?')[1]).get('run');
   await page.screenshot({path: '../.local/cr002-followup/batch-review.png', fullPage: true});
-  await page.reload(); await finished(page); expect(await evidence(request)).toEqual(after);
-  await page.getByRole('link', {name: 'Mapping History', exact: true}).click();
-  const mappingCard = page.getByRole('article').filter({has: page.getByRole('heading', {name: data.payload.name, exact: true})});
-  await mappingCard.getByRole('button', {name: 'Metrics', exact: true}).click();
-  await expect(mappingCard.getByRole('region', {name: 'Mapping metrics'})).toContainText(`JEV attempted: ${jevSizes.length}`);
+  const savedRunUrl = page.url();
+  await page.reload();
+  await expect(page.getByRole('heading', {name: 'Process a File', exact: true})).toBeVisible();
+  await page.goto(savedRunUrl); await finished(page); expect(await evidence(request)).toEqual(after);
+  await expect(page.getByRole('region', {name: 'Mapping metrics'})).toContainText(`JEV attempted: ${jevSizes.length}`);
   for (const width of [1440, 1024, 390]) { await page.setViewportSize({width, height: 1000}); await contained(page, `expanded metrics ${width}`); }
   await page.screenshot({path: '../.local/cr002-followup/metrics-mobile.png', fullPage: true});
-  await page.getByRole('link', {name: 'Header Detection History', exact: true}).click();
-  await expect(page.getByRole('heading', {name: 'Header Detection History', exact: true})).toBeVisible();
+  await page.getByRole('link', {name: 'Header History', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'Header History', exact: true})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Metrics', exact: true})).toHaveCount(0);
   await expect(page.getByRole('link', {name: 'Manual Mapping', exact: true})).toHaveCount(0);
-  await expect(page.getByLabel('Roster file', {exact: true})).toBeEnabled();
+  await expect(page.getByLabel('Roster file', {exact: true})).toHaveCount(0);
+  await page.getByRole('link', {name: 'Process a File', exact: true}).click();
+  await page.getByRole('combobox', {name: 'Output format', exact: true}).selectOption(schema);
   await page.getByLabel('Roster file', {exact: true}).setInputFiles(data.payload);
+  await expect(page.getByRole('link', {name: 'Review uploaded headers'})).toBeVisible();
+  await page.getByRole('link', {name: 'Header History', exact: true}).click();
   const reused = page.getByRole('article').filter({hasText: 'Confirmed headers reused from an identical file'}).filter({has: page.getByRole('heading', {name: data.payload.name, exact: true})});
   await expect(reused).toBeVisible();
-  await reused.getByRole('link', {name: 'View / Edit Headers'}).click();
+  await reused.getByRole('link', {name: 'View Saved Headers'}).click();
   await expect(page.getByText(/Reused from the database’s confirmed header row/)).toBeVisible();
   await expect(page.getByRole('button', {name: 'Manual Mapping', exact: true})).toHaveCount(0);
   await expect(page.getByRole('link', {name: 'Manual Mapping', exact: true})).toHaveCount(0);
   expect((await (await request.get(`/api/sheet-runs/${run}`)).json()).status).toBe('draft');
 });
-test('all five pages and both editors fit desktop, tablet and phone widths', async ({ page, request }) => {
+test('all navigation pages and both editors fit desktop, tablet and phone widths', async ({ page, request }) => {
   const data = await create(request); await confirm(request, data.root);
   const routes = [
-    ['workspace', 'Mapping Workspace'], ['header-history', 'Header Detection History'], ['history', 'Mapping History'],
-    ['canonical', 'Canonical Columns'], ['settings', 'Settings'],
-    [`header-history?view=headers&file=${data.uploaded.source_file_id}&sheet=${data.sheet}`, 'Header Detection'],
-    [`history?view=mapping&file=${data.uploaded.source_file_id}&sheet=${data.sheet}&revision=1`, 'Manual Mapping'],
+    ['workspace', 'Process a File'], ['file-lifecycle', 'File Lifecycle'], ['headers', 'Review Headers'], ['mapping', 'Map Columns'],
+    ['header-history', 'Header History'], ['history', 'Past Mappings'], ['canonical', 'Standard Columns'], ['settings', 'Tier 3 Review'], ['system', 'System Information'],
+    [`header-history?view=headers&file=${data.uploaded.source_file_id}&sheet=${data.sheet}`, 'Review Headers'],
+    [`history?view=mapping&file=${data.uploaded.source_file_id}&sheet=${data.sheet}&revision=1`, 'Map Columns'],
   ];
   for (const [route, title] of routes) {
     await page.goto('/#' + route); await expect(page.getByRole('heading', {name: title, exact: true})).toBeVisible();
-    if (title === 'Manual Mapping') await finished(page);
-    if (title === 'Canonical Columns') await expect(page.getByText('PROVIDER_NPI', {exact: true}).first()).toBeVisible();
-    if (title === 'Mapping History') await page.getByText('Legacy mapping history and audit', {exact: true}).click();
-    if (title === 'Header Detection') await expect(page.getByRole('region', {name: 'Row preview'})).toBeVisible();
+    if (route.includes('view=mapping')) await finished(page);
+    if (title === 'Standard Columns') await expect(page.getByText('PROVIDER_NPI', {exact: true}).first()).toBeVisible();
+    if (title === 'Past Mappings') await page.getByText('Legacy mapping history and audit', {exact: true}).click();
+    if (route.includes('view=headers')) await expect(page.getByRole('region', {name: 'Row preview'})).toBeVisible();
     for (const width of [1440, 1024, 390]) {
       await page.setViewportSize({width, height: 1000});
       await contained(page, `${title} ${width}`);

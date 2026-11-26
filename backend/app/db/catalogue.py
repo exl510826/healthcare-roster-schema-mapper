@@ -48,20 +48,25 @@ def lock_catalogue(connection, mode="Exclusive"):
     )
 
 
-def list_lobs(connection, q="", active="all"):
+def list_lobs(connection, q="", active="all", output_schema_id=None):
     return rows(
         connection,
         LOB_SQL + " WHERE (?='all' OR active=?) AND "
         "(?='' OR CHARINDEX(?,lob_target_id+' '+lob_target_name+' '+lob+"
-        "' '+COALESCE(entity,'')+' '+COALESCE(state,''))>0) ORDER BY lob_target_id",
+        "' '+COALESCE(entity,'')+' '+COALESCE(state,''))>0) "
+        "AND (? IS NULL OR output_schema_id=?) ORDER BY lob_target_id",
         active,
         active == "true",
         q,
         q,
+        output_schema_id,
+        output_schema_id,
     )
 
 
-def list_canonicals(connection, q="", active="all", domain="", data_type="", lob=""):
+def list_canonicals(
+    connection, q="", active="all", domain="", data_type="", lob="", output_schema_id=None
+):
     records = rows(
         connection,
         CANONICAL_SQL
@@ -76,6 +81,11 @@ def list_canonicals(connection, q="", active="all", domain="", data_type="", lob
             OR EXISTS (SELECT 1 FROM agent_mapper.canonical_lob_applicability p
             WHERE p.canonical_id=canonical_columns.canonical_id AND p.active=1
             AND p.lob_target_id=?))
+        AND (? IS NULL OR EXISTS (SELECT 1 FROM agent_mapper.lob_targets t
+            WHERE t.output_schema_id=? AND (t.lob_target_id=canonical_columns.default_lob_target_id
+                OR EXISTS (SELECT 1 FROM agent_mapper.canonical_lob_applicability p
+                    WHERE p.canonical_id=canonical_columns.canonical_id AND p.active=1
+                    AND p.lob_target_id=t.lob_target_id))))
         ORDER BY canonical_id
     """,
         active,
@@ -89,6 +99,8 @@ def list_canonicals(connection, q="", active="all", domain="", data_type="", lob
         q,
         lob,
         lob,
+        output_schema_id,
+        output_schema_id,
     )
     aliases = rows(
         connection,
@@ -431,6 +443,31 @@ def apply_lob(connection, record):
         )
 
 
+def check_scoped_ids(records, key, previous_rows, scoped_ids):
+    existing_ids = {row[key].casefold() for row in previous_rows}
+    if any(
+        record[key].casefold() in existing_ids and record[key] not in scoped_ids
+        for record in records
+    ):
+        raise HTTPException(409, "An existing ID belongs to a different catalogue. Use a new ID.")
+
+
+def save_lob_target(connection, record, schema, scoped_ids):
+    if schema and record["lob"] != schema["source_lob"]:
+        raise HTTPException(422, "The LOB must match the active output version.")
+    apply_lob(connection, record)
+    if schema and record["lob_target_id"] not in scoped_ids:
+        schema_id = schema["output_schema_id"]
+        connection.execute(
+            "UPDATE agent_mapper.lob_targets SET output_schema_id=?,ordinal_position="
+            "(SELECT COALESCE(MAX(ordinal_position),0)+1 FROM agent_mapper.lob_targets "
+            "WHERE output_schema_id=?) WHERE lob_target_id=?",
+            schema_id,
+            schema_id,
+            record["lob_target_id"],
+        )
+
+
 def save_records(
     connection,
     records,
@@ -438,6 +475,9 @@ def save_records(
     create_only=False,
     summary="Catalogue import",
     import_operation=False,
+    output_schema_id=None,
+    *,
+    lob_records=(),
 ):
     try:
         lock_catalogue(connection)
@@ -445,11 +485,46 @@ def save_records(
         previous_rows = (
             list_canonicals(connection) if kind == "canonical" else list_lobs(connection)
         )
+        key = "canonical_id" if kind == "canonical" else "lob_target_id"
+        schema = None
+        scoped_ids = set()
+        if output_schema_id:
+            from app.output_schema.catalogue import schema_details
+
+            schema = schema_details(connection, output_schema_id)
+            if not schema["active"]:
+                raise HTTPException(
+                    409, "The active output version changed. Refresh Standard Columns."
+                )
+            scoped_rows = (
+                list_canonicals(connection, output_schema_id=output_schema_id)
+                if kind == "canonical"
+                else list_lobs(connection, output_schema_id=output_schema_id)
+            )
+            scoped_ids = {row[key] for row in scoped_rows}
+            check_scoped_ids(records, key, previous_rows, scoped_ids)
+        if lob_records:
+            # Resolve new defaults against the imported targets in the same transaction.
+            previous_lobs = list_lobs(connection)
+            scoped_lob_ids = {
+                row["lob_target_id"]
+                for row in previous_lobs
+                if row["output_schema_id"] == output_schema_id
+            }
+            if schema:
+                check_scoped_ids(lob_records, "lob_target_id", previous_lobs, scoped_lob_ids)
+            for target in lob_records:
+                save_lob_target(connection, target, schema, scoped_lob_ids)
         errors = []
         if kind == "canonical":
             target_rows = list_lobs(connection)
             targets = {item["lob_target_id"] for item in target_rows}
             active_targets = {item["lob_target_id"] for item in target_rows if item["active"]}
+            scope_targets = {
+                target["lob_target_id"]
+                for target in target_rows
+                if target["output_schema_id"] == output_schema_id
+            }
             for row, record in enumerate(records, 1):
                 if "default_lob_target_id" not in record:
                     prior = next(
@@ -474,6 +549,22 @@ def save_records(
                         "scalar",
                     )
                 default = record.get("default_lob_target_id")
+                if schema:
+                    if (
+                        default not in scope_targets
+                        or set(record["valid_lob_target_ids"]) - scope_targets
+                    ):
+                        invalid(
+                            [
+                                {
+                                    "row": row,
+                                    "field": "default_lob_target_id",
+                                    "message": "Choose targets from the active output version.",
+                                }
+                            ]
+                        )
+                    if not record["valid_lob_target_ids"]:
+                        record["valid_lob_target_ids"] = [default]
                 if record.get("field_type") == "vector" and not any(
                     t["lob_target_id"] == default
                     and t["active"]
@@ -512,7 +603,6 @@ def save_records(
                         )
         if errors:
             invalid(errors)
-        key = "canonical_id" if kind == "canonical" else "lob_target_id"
         previous = {row[key]: row for row in previous_rows}
         for record in records:
             if create_only:
@@ -523,7 +613,10 @@ def save_records(
                         raise
                 else:
                     raise HTTPException(409, "This ID already exists. Open it to edit.")
-            (apply_canonical if kind == "canonical" else apply_lob)(connection, record)
+            if kind == "canonical":
+                apply_canonical(connection, record)
+            else:
+                save_lob_target(connection, record, schema, scoped_ids)
         version = create_version(connection, summary)
         identifiers = {record[key] for record in records}
         persisted = list_canonicals(connection) if kind == "canonical" else list_lobs(connection)
@@ -531,6 +624,11 @@ def save_records(
             "version": version,
             "records": [record for record in persisted if record[key] in identifiers],
         }
+        if lob_records:
+            lob_ids = {record["lob_target_id"] for record in lob_records}
+            result["lob_targets"] = [
+                target for target in target_rows if target["lob_target_id"] in lob_ids
+            ]
         if version["catalogue_version_id"] != old_version["catalogue_version_id"]:
             from app.db.audit import append_event
             from app.services.audit import configuration_events
@@ -557,7 +655,8 @@ def save_records(
                             for event in events
                         ),
                         "aliases_changed": sum(event[0] == "canonical_alias" for event in events),
-                        "row_count": len(records),
+                        "row_count": len(records) + len(lob_records),
+                        **({"lob_row_count": len(lob_records)} if lob_records else {}),
                     },
                     catalogue_version_id=version["catalogue_version_id"],
                     actor_type="import",

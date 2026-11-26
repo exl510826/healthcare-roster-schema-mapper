@@ -58,17 +58,29 @@ def create_catalogue_router(connection_factory):
             return records[0]
 
     @router.post("/catalogue/import")
-    async def import_catalogue(file: Annotated[UploadFile, File()], format: Literal["csv", "json"]):
+    async def import_catalogue(
+        file: Annotated[UploadFile, File()],
+        format: Literal["csv", "json"],
+        output_schema_id: str | None = None,
+    ):
         try:
-            records = parse_import(await file.read(5 * 1024 * 1024 + 1), format)
+            records, targets = parse_import(await file.read(5 * 1024 * 1024 + 1), format)
         finally:
             await file.close()
         with connection_factory() as connection:
-            return db.save_records(connection, records, import_operation=True)
+            return db.save_records(
+                connection,
+                records,
+                import_operation=True,
+                output_schema_id=output_schema_id,
+                lob_records=targets,
+            )
 
     @router.get("/catalogue/export")
     def export_catalogue(
-        format: Literal["csv", "json"], kind: Literal["canonical", "lob"] = "canonical"
+        format: Literal["csv", "json"],
+        kind: Literal["canonical", "lob"] = "canonical",
+        output_schema_id: str | None = None,
     ):
         with connection_factory() as connection:
             # One coherent configuration and version even while another client saves.
@@ -76,9 +88,13 @@ def create_catalogue_router(connection_factory):
             records = [
                 editable(record, kind)
                 for record in (
-                    db.list_canonicals(connection)
+                    db.list_canonicals(connection, output_schema_id=output_schema_id)
                     if kind == "canonical"
-                    else [t for t in db.list_lobs(connection) if not t.get("vector_canonical_id")]
+                    else [
+                        t
+                        for t in db.list_lobs(connection, output_schema_id=output_schema_id)
+                        if not t.get("vector_canonical_id")
+                    ]
                 )
             ]
             version = db.current_version(connection)
@@ -108,7 +124,7 @@ def create_catalogue_router(connection_factory):
                 return db.get_record(connection, identifier, kind)
 
         @router.post(path, status_code=201)
-        def create(payload: Annotated[dict, Body()]):
+        def create(payload: Annotated[dict, Body()], output_schema_id: str | None = None):
             record = validate_record(payload, kind)
             with connection_factory() as connection:
                 return db.save_records(
@@ -117,17 +133,26 @@ def create_catalogue_router(connection_factory):
                     kind,
                     True,
                     f"Added {record['canonical_id' if kind == 'canonical' else 'lob_target_id']}",
+                    output_schema_id=output_schema_id,
                 )
 
         @router.put(path + "/{identifier}")
-        def update(identifier: str, payload: Annotated[dict, Body()]):
+        def update(
+            identifier: str, payload: Annotated[dict, Body()], output_schema_id: str | None = None
+        ):
             record = validate_record(payload, kind)
             key = "canonical_id" if kind == "canonical" else "lob_target_id"
             if record[key] != identifier:
                 raise HTTPException(422, f"{key} is immutable and must match the URL.")
             with connection_factory() as connection:
                 db.get_record(connection, identifier, kind)
-                return db.save_records(connection, [record], kind, summary=f"Updated {identifier}")
+                return db.save_records(
+                    connection,
+                    [record],
+                    kind,
+                    summary=f"Updated {identifier}",
+                    output_schema_id=output_schema_id,
+                )
 
         @router.post(path + "/{identifier}/{action}")
         def activate(identifier: str, action: Literal["activate", "deactivate"]):

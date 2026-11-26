@@ -70,12 +70,12 @@ test('Tier 1 apply/save, exact Tier 0, similar Tier 2, and manual override retai
   await page.getByRole('region', { name: 'Manual mapping workspace', exact: true }).screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-6/tier-2.png') });
 });
 
-test('manual Tier 3 staging is approved in Settings before runtime reuse; rejection stays staged', async ({ page, request }) => {
+test('manual staging is approved in Tier 3 Review before runtime reuse; rejection stays staged', async ({ page, request }) => {
   test.setTimeout(120000);
   const header = 'curated ' + randomUUID().replaceAll('-', '');
   await page.goto('/#settings');
   const panel = page.getByRole('region', { name: 'Tier 3 memory registry', exact: true });
-  await panel.getByLabel('Memory Header filter').fill(header);
+  const stagedRow = (name: string) => panel.getByRole('row').filter({ has: page.getByRole('cell', { name, exact: true }) });
   await panel.getByText('Stage a manual registry candidate', { exact: true }).click();
   await panel.getByLabel('Staging header', { exact: true }).fill(header);
   await panel.getByLabel('Staging canonical', { exact: true }).selectOption(canonical);
@@ -83,15 +83,15 @@ test('manual Tier 3 staging is approved in Settings before runtime reuse; reject
   await panel.getByLabel('Staging reasoning summary', { exact: true }).fill('Manually curated synthetic knowledge.');
   const created = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/api/tier3/staging') && response.request().method() === 'POST');
   await panel.getByRole('button', { name: 'Create staging entry' }).click(); expect((await created).status()).toBe(201);
-  await expect(panel.getByRole('button', { name: 'Approve entry' })).toBeVisible();
+  await expect(stagedRow(header).getByRole('button', { name: 'Approve entry' })).toBeVisible();
   const target = await upload(request, [header]);
   const before = await (await request.post(target.scope + '/memory/resolve')).json();
   expect(before.suggestions[0].resolution).toBe('no_match');
   const approved = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/approve') && response.request().method() === 'POST');
-  await panel.getByRole('button', { name: 'Approve entry' }).click(); expect((await approved).status()).toBe(200);
+  await stagedRow(header).getByRole('button', { name: 'Approve entry' }).click(); expect((await approved).status()).toBe(200);
   await panel.getByRole('button', { name: 'Production registry' }).click();
   await expect(panel.getByRole('cell', { name: header, exact: true })).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Deactivate entry' })).toBeVisible();
+  await expect(stagedRow(header).getByRole('button', { name: 'Deactivate entry' })).toBeVisible();
   await mkdir(path.resolve('../.local/cr001-tests/legacy/phase-6'), { recursive: true });
   await panel.screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-6/tier-3-registry.png') });
   await open(page, target.file.source_file_id); await resolve(page);
@@ -101,13 +101,13 @@ test('manual Tier 3 staging is approved in Settings before runtime reuse; reject
   expect(saved.status).toBe('draft'); expect(saved.tier_used).toBe('tier_3');
   const candidate = await request.post('/api/tier3/staging', { data: { normalized_header: header + ' rejected', canonical_id: canonical, lob_target_id: lob, decision_kind: 'mapping', reasoning_summary: 'Synthetic rejected candidate.' } });
   expect(candidate.status()).toBe(201);
-  await page.getByRole('link', { name: 'Settings', exact: true }).click();
-  await panel.getByLabel('Memory Header filter').fill(header + ' rejected');
-  await expect(panel.getByRole('cell', { name: header + ' rejected', exact: true })).toBeVisible();
-  await panel.getByRole('button', { name: 'Reject entry' }).click();
-  await panel.getByLabel('Staging review status').selectOption('rejected');
-  await expect(panel.getByRole('cell', { name: 'rejected', exact: true })).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Approve entry' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Tier 3 Review', exact: true }).click();
+  const rejectedRow = stagedRow(header + ' rejected');
+  await rejectedRow.getByRole('button', { name: 'Reject entry' }).click();
+  await expect(panel.getByText('Review action saved with its audit event.')).toBeVisible();
+  await panel.getByRole('button', { name: 'Rejected', exact: true }).click();
+  await expect(rejectedRow.getByRole('cell', { name: 'rejected', exact: true })).toBeVisible();
+  await expect(rejectedRow.getByRole('button', { name: 'Approve entry' })).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-6/mobile-registry.png'), fullPage: true });
@@ -147,7 +147,9 @@ test('negative memory is saved as a draft until explicitly confirmed by the revi
   await save(page, target.scope);
   let saved = (await (await request.get(target.scope + '/mapping')).json()).decisions[0];
   expect(saved).toMatchObject({ status: 'draft', reviewed_at: null, standardized_col_id: null, lob_target_id: null, tier_used: 'tier_0', confidence: null });
+  const mappingUrl = page.url();
   await page.reload();
+  await page.goto(mappingUrl);
   await expect(mappingRow(page).getByText('Draft', { exact: true })).toBeVisible();
   await mappingRow(page).getByRole('button', { name: 'Approve A', exact: true }).click();
   await save(page, target.scope);

@@ -13,9 +13,15 @@ import type { Governance } from './policyApi';
 import { workspaceLink } from './workspaceRoutes';
 import { ensureSheetRun, getSheetCard, getSheetRun, workflowRequest, downloadUrl } from './sheetWorkflowApi';
 import type { BulkRow, SheetCard, SheetRun } from './sheetWorkflowApi';
+import MetricFilters from './MetricFilters';
 
 const problem = (e: unknown) => e instanceof Error ? e.message : 'Request failed. Retry.';
 export const sourceLabel = (source: string) => ({ tier_0: 'Tier 0', tier_1: 'Tier 1', tier_2: 'Tier 2', tier_3: 'Tier 3', jev: 'JEV', slm: 'Qwen / Local Reasoner', manual: 'Manual', needs_review: 'Needs Review' }[source] || source);
+const reviewOptions = [
+  { value: 'all', label: 'All columns' }, { value: 'needs_review', label: 'Needs review' },
+  { value: 'mapped', label: 'Mapped columns' }, { value: 'no_mapping', label: 'No output mapping' },
+];
+const sourceOptions = ['tier_0', 'tier_1', 'tier_2', 'tier_3', 'jev', 'slm', 'manual'].map(value => ({ value, label: sourceLabel(value) }));
 export function RunMetrics({ run }: { run: SheetRun }) {
   return <section className="note-card my-3" aria-label="Mapping metrics"><h2>Mapping metrics · M{run.mapping_revision} · {run.status === 'approved' ? 'Approved snapshot' : 'Draft'}</h2>
     <p>{run.metrics.processed}/{run.metrics.total} processed · {run.metrics.resolved} resolved · {run.metrics.unresolved} unresolved · {run.metrics.failed} processing errors · {run.metrics.no_mapping ?? 0} no-mapping outcomes</p>
@@ -63,7 +69,8 @@ export default function BulkMappingReview({ fileId, sheetId, revision, runId = '
   const processing = !!run && ['queued', 'running'].includes(run.status);
   const approved = run?.status === 'approved';
   const autoApproved = approved && run.approval_mode === 'automatic_tier_0';
-  const stale = !!card && (card.revision !== revision || !card.mapping_enabled);
+  const olderMapping = !!run && !!card?.mapping && card.mapping.mapping_revision > run.mapping_revision;
+  const stale = !!card && (card.revision !== revision || !card.mapping_enabled || olderMapping);
   const locked = !!busy || processing || approved || stale;
   const headers = run?.approved_snapshot?.headers || data?.headers || [];
   const detail = rows.find(r => r.source_header_id === detailId);
@@ -171,10 +178,6 @@ export default function BulkMappingReview({ fileId, sheetId, revision, runId = '
     try { loaded(await workflowRequest<SheetRun>(`sheet-runs/${run.run_id}/approve`, { edit_version: run.edit_version, reviewer, attested: true })); setNotice('Entire sheet approved. Its saved snapshot and exports are immutable.'); }
     catch (e) { setError(problem(e)); } finally { lock.current = false; setBusy(''); }
   }
-  const visible = rows.filter(r => {
-    const h = headers.find(h => h.source_header_id === r.source_header_id);
-    return (h?.raw_header || '').toLowerCase().includes(search.toLowerCase()) && (filter === 'all' || (filter === 'needs_review' ? !!r.error || !r.decision_kind || (!dirty && checks.find(c => c.source_header_id === r.source_header_id)?.guardrails.some(g => g.result === 'block' || g.result === 'review' && g.overrideable)) : r.tier_used === filter));
-  }).sort((a, b) => sort === 'raw' ? (headers.find(h => h.source_header_id === a.source_header_id)?.raw_header || '').localeCompare(headers.find(h => h.source_header_id === b.source_header_id)?.raw_header || '') : 0);
   const captureButtons = (['jev', 'qwen'] as const).map(provider => <button key={provider} className="btn btn-outline-primary" disabled={!!busy || processing} onClick={() => setModelCalls(provider)}>{provider.toUpperCase()} prompts &amp; responses</button>);
   const validationLoaded = !!run && validatedVersion === `${run.run_id}:${run.edit_version}`;
   const readiness = run ? approvalReadiness({ run, rows, headers,
@@ -182,17 +185,32 @@ export default function BulkMappingReview({ fileId, sheetId, revision, runId = '
     checks: validationLoaded ? checks : [], validationLoaded, validationError: validationLoaded ? validationError : '',
     busy, dirty, processing, stale, reviewer,
   }) : null;
+  const reviewIds = new Set(readiness?.columns.map(column => column.id));
+  const rawById = new Map(headers.map(header => [header.source_header_id, header.raw_header]));
+  const rawHeader = (row: BulkRow) => rawById.get(row.source_header_id) || '';
+  const matchingSearch = rows.filter(row => rawHeader(row).toLowerCase().includes(search.trim().toLowerCase()));
+  function matchesReview(row: BulkRow, value: string) {
+    if (value === 'all') return true;
+    const needsReview = !approved && (row.status === 'needs_review' || !!row.error || !row.decision_kind || reviewIds.has(row.source_header_id));
+    if (value === 'needs_review') return needsReview;
+    if (value === 'mapped') return !needsReview && row.decision_kind === 'mapping';
+    if (value === 'no_mapping') return !needsReview && row.decision_kind === 'no_mapping';
+    return row.tier_used === value;
+  }
+  const visible = matchingSearch.filter(row => matchesReview(row, filter));
+  if (sort === 'raw') visible.sort((a, b) => rawHeader(a).localeCompare(rawHeader(b)));
   return <>
-    <a className="btn btn-outline-primary mb-3" href={workspaceLink()}>Back to Mapping Workspace</a>
-    <div className="eyebrow">MANUAL MAPPING</div><h1>Manual Mapping</h1>
+    <a className="btn btn-outline-primary mb-3" href={workspaceLink('mapping')}>Back to sheets to map</a>
+    <h1>Map Columns</h1>
     {card && <section className="file-summary"><div><strong>{card.display_filename}</strong><p>Parent: {card.parent_filename} · Sheet: {card.sheet_name} · H{revision} / M{run?.mapping_revision || '…'}</p></div></section>}
     {busy && <p role="status">{busy}</p>}{error && <div className="alert alert-danger" role="alert">{error}<button className="btn btn-outline-danger ms-2" onClick={() => { if (!dirty || window.confirm('Discard local edits and reload?')) setAttempt(x => x + 1); }}>Reload saved state</button></div>}
     {notice && <p role="status" className="alert alert-info">{notice}</p>}
     {autoApproved && <section role="status" className="alert alert-success"><strong>Auto-approved (Tier 0).</strong> All {run.metrics.total} columns reused exact, previously approved decisions. Your mapping exports are ready.</section>}
-    {stale && <p className="alert alert-warning">This is an older or unconfirmed header revision. Saved results remain viewable; open Header Detection and save the current revision to continue.</p>}
+    {stale && <p className="alert alert-warning">{olderMapping ? 'A newer mapping exists for this sheet. Open Map Columns to continue with the latest version.' : 'This is an older or unconfirmed header revision. To work on the latest revision, open Review Headers and save the current headers.'}</p>}
     {processing && <section className="note-card" role="status"><strong>Mapping run {run?.status}: {run?.metrics.processed}/{run?.metrics.total}</strong><progress value={run?.metrics.processed} max={run?.metrics.total} /><p>You can leave and reopen this run. Results are checkpointed; refresh does not restart completed inference.</p></section>}
     {run && <><RunMetrics run={run} />
-      <div className="mapping-filters"><label>Search columns<input className="form-control" value={search} onChange={e => setSearch(e.target.value)} /></label><label>Review filter<select aria-label="Review filter" className="form-select" value={filter} onChange={e => setFilter(e.target.value)}><option value="all">All headers</option><option value="needs_review">Needs review / blocked</option>{['tier_0', 'tier_1', 'tier_2', 'tier_3', 'jev', 'slm', 'manual'].map(s => <option key={s} value={s}>{sourceLabel(s)}</option>)}</select></label><label>Sort rows<select className="form-select" value={sort} onChange={e => setSort(e.target.value)}><option value="position">Source position</option><option value="raw">Raw header</option></select></label></div>
+      <MetricFilters label="Column review filters" items={matchingSearch} options={reviewOptions} value={filter} onChange={setFilter} matches={matchesReview} />
+      <div className="mapping-filters"><label>Search columns<input className="form-control" value={search} onChange={e => setSearch(e.target.value)} /></label><label>Review filter<select aria-label="Review filter" className="form-select" value={filter} onChange={e => setFilter(e.target.value)}>{[...reviewOptions, ...sourceOptions].map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label>Sort rows<select className="form-select" value={sort} onChange={e => setSort(e.target.value)}><option value="position">Source position</option><option value="raw">Raw header</option></select></label></div>
       <div className="mapping-toolbar"><span>{visible.length} of {rows.length} headers · {selected.length} selected · {approved ? 'Approved snapshot' : dirty ? 'Unsaved changes' : 'Saved draft'}</span>{approved && <div className="workspace-actions"><button className="btn btn-primary" disabled={!!busy || stale} onClick={() => void newRevision('edit')}>Edit Mapping</button><button className="btn btn-outline-primary" disabled={!!busy || stale} onClick={() => void newRevision('rerun')}>Re-run Mapping</button></div>}</div>
       {validationError && <p className="alert alert-warning" role="alert">Validation unavailable: {validationError}</p>}
       <div className="table-responsive catalogue-panel"><table className="table mapping-table align-middle mb-0"><caption className="visually-hidden">Review every confirmed header before approving the sheet once.</caption><thead><tr>{['Select', 'Raw Col', 'Standardized Col', 'Top-K Candidates', 'LOB Target', 'Tier Used', 'Reasoning', 'Status'].map(t => <th key={t}>{t}</th>)}</tr></thead><tbody>{visible.map(row => {

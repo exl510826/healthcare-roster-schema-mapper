@@ -40,7 +40,9 @@ test('hybrid evidence survives mapping, reload and captured model requests', asy
     expect(record.provenance_json.retrieval_evidence).toHaveLength(5);
   }
   const before = await (await request.get('/api/cr002-followup/evidence')).json();
-  await page.reload(); await expect(row).toContainText('Hybrid rank 1');
+  const mappingUrl = page.url();
+  await page.reload(); await page.goto(mappingUrl);
+  await expect(row).toContainText('Hybrid rank 1');
   expect(await (await request.get('/api/cr002-followup/evidence')).json()).toEqual(before);
   for (const provider of ['JEV', 'QWEN']) {
     await page.getByRole('button', {name: `${provider} prompts & responses`, exact: true}).click();

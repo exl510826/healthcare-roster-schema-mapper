@@ -50,7 +50,9 @@ test('baseline upload, deterministic targets, individual approval, save, reopen 
   }
   const saved = await save(page, request, scope); expect(saved).toHaveLength(28);
   expect(saved.every((item: { status: string }) => item.status === 'approved')).toBe(true);
+  const mappingUrl = page.url();
   await page.reload();
+  await page.goto(mappingUrl);
   await expect(row(page).getByText('Approved', { exact: true })).toBeVisible();
   for (const format of ['CSV', 'JSON']) {
     const download = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export ' + format, exact: true }).click();

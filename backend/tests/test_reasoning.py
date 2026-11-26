@@ -37,7 +37,7 @@ def candidates():
 
 def settings():
     return load_reasoning_settings(
-        {"JEVMODEL_API_KEY": "test-secret", "JEV_ENABLED": "true", "LOCAL_ONLY": "false"}
+        {"TYPESAFE_API_KEY": "test-secret", "JEV_ENABLED": "true", "LOCAL_ONLY": "false"}
     )
 
 
@@ -344,14 +344,15 @@ def test_jev_http_boundary_failures_are_sanitized(monkeypatch, failure, expected
 
     import httpx
 
-    def post(*_, **kwargs):
+    def post(url, **kwargs):
+        assert url == "https://api.typesafe.ai/v1/systemone"
         assert kwargs["headers"]["Authorization"] == "Bearer test-secret"
         if failure == "timeout":
             raise httpx.ReadTimeout("PRIVATE_ERROR")
         return httpx.Response(
             401 if failure == "unauthorized" else 200,
             json={} if failure == "invalid" else {"error": "PRIVATE_ERROR"},
-            request=httpx.Request("POST", "https://jevmodel.org/v1/systemone"),
+            request=httpx.Request("POST", url),
         )
 
     monkeypatch.setattr(httpx, "Client", lambda **_: nullcontext(SimpleNamespace(post=post)))

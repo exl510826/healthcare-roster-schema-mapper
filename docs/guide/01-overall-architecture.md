@@ -126,7 +126,8 @@ Uploading starts header work. **Entering a confirmed sheet's mapping editor for 
 | **Header Detection History** | Upload files, inspect/reject/reopen sheets, confirm headers and download header reports. | “The real header is row 4.” |
 | **Mapping History** | Start or resume mapping, review mapping revisions, inspect metrics and download approved mapping reports. | “Continue M1” or “View approved M2.” |
 | **Canonical Columns** | Manage the field dictionary, allowed output relationships, aliases and catalogue history. | “NPI 1 is another spelling of PROVIDER_NPI.” |
-| **Settings** | Inspect output definitions, model/policy settings and review Tier 3 knowledge. | “Approve this discovery for future reuse.” |
+| **Tier 3 Review** | Approve or reject staged entries. | “Approve this discovery for future reuse.” |
+| **System Information** | Inspect model settings, policy and index status. | “Check whether the semantic index is ready.” |
 
 Workspace is the overview. Header work and mapping work have separate pages and separate saved states. There is no Manual Mapping button beside Save Header.
 
@@ -243,7 +244,7 @@ Automatic model results are also saved in the run for continuity. That does not 
 | Approval | Your statement | Main result |
 |---|---|---|
 | Approve File Mapping | “I reviewed all these column choices for this sheet.” | Reviewed decisions, whole-sheet snapshot and eligible memory. |
-| Approve staging entry in Settings | “This discovered meaning is suitable for future files in its scope.” | Active Tier 3 registry knowledge. |
+| Approve a staged entry in Tier 3 Review | “This discovered meaning is suitable for future files in its scope.” | Active Tier 3 registry knowledge. |
 
 A model can create a pending staging entry before sheet approval. It cannot directly insert trusted registry knowledge. Approving the sheet does not automatically promote all staging entries to Tier 3.
 

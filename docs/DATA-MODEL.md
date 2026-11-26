@@ -1013,7 +1013,7 @@ Expand only the table you need. Types/nullability/defaults below come from SQL m
 
 **Purpose:** Holds model/manual discoveries waiting for a separate knowledge review.
 
-**UI:** Settings → Tier 3 staging review.
+**UI:** Tier 3 Review → Staging entries.
 
 **Primary key:** `tier3_staging_id`.
 
@@ -1068,7 +1068,7 @@ Expand only the table you need. Types/nullability/defaults below come from SQL m
 
 **Purpose:** Publishes separately reviewed Tier 3 knowledge inside its allowed output/context scope.
 
-**UI:** Settings registry and future Tier 3 matches.
+**UI:** Tier 3 Review → Production registry and future Tier 3 matches.
 
 **Primary key:** `tier3_mapping_id`.
 

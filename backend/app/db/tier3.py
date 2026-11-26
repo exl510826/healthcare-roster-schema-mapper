@@ -91,9 +91,6 @@ def list_entries(connection, kind, filters, page=1, page_size=50):
         if filters.get(field):
             conditions.append(f"CHARINDEX(?,{field})>0")
             parameters.append(filters[field])
-    if kind == "staging" and filters.get("review_status"):
-        conditions.append("review_status=?")
-        parameters.append(filters["review_status"])
     for field, operator in (("start_date", ">="), ("end_date", "<")):
         if filters.get(field):
             conditions.append(
@@ -102,27 +99,65 @@ def list_entries(connection, kind, filters, page=1, page_size=50):
             )
             parameters.append(filters[field])
     where = " WHERE " + " AND ".join(conditions) if conditions else ""
-    total = connection.execute(
-        f"SELECT COUNT(*) FROM agent_mapper.{table}" + where, *parameters
-    ).fetchone()[0]
-    ids = rows(
+    status_counts = None
+    if kind == "staging":
+        status_counts = {
+            status: count
+            for status, count in connection.execute(
+                f"SELECT review_status, COUNT(*) FROM agent_mapper.{table}"
+                + where
+                + " GROUP BY review_status",
+                *parameters,
+            ).fetchall()
+        }
+        if review_status := filters.get("review_status"):
+            where += " AND review_status=?"
+            parameters.append(review_status)
+            total = status_counts.get(review_status, 0)
+        else:
+            total = sum(status_counts.values())
+    else:
+        total = connection.execute(
+            f"SELECT COUNT(*) FROM agent_mapper.{table}" + where, *parameters
+        ).fetchone()[0]
+    registry_link = (
+        ", (SELECT r.tier3_mapping_id FROM agent_mapper.tier3_mapping_registry r "
+        "WHERE r.approved_from_staging_id=s.tier3_staging_id) AS tier3_mapping_id"
+        if kind == "staging"
+        else ""
+    )
+    items = rows(
         connection,
-        f"SELECT {id_field} FROM agent_mapper.{table}"
+        f"SELECT s.*{registry_link} FROM agent_mapper.{table} s"
         + where
         + f" ORDER BY created_at DESC,{id_field} OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
         *parameters,
         (page - 1) * page_size,
         page_size,
     )
-    items = []
-    for identifier in ids:
-        record = rows(
-            connection,
-            f"SELECT * FROM agent_mapper.{table} WHERE {id_field}=?",
-            identifier[id_field],
-        )[0]
-        items.append(normalize_row(record))
-    return {"items": items, "total": total, "page": page, "page_size": page_size}
+    return {
+        "items": [normalize_row(item) for item in items],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        **({"status_counts": status_counts} if status_counts is not None else {}),
+    }
+
+
+def staging_export_rows(connection):
+    return connection.execute("""
+        SELECT s.tier3_staging_id,s.normalized_header,s.review_status,s.decision_kind,
+            s.output_schema_id,s.canonical_id,c.canonical_name,s.lob_target_id,t.lob_target_name,
+            s.lob,s.state,s.provider_name,s.discovered_by,s.decision_source,s.reasoning_summary,
+            s.model_name,s.model_version,s.model_confidence,s.jev_model,s.jev_probability,
+            s.candidate_rank,s.occurrence_count,s.source_header_id,s.source_mapping_decision_id,
+            s.first_seen_at,s.last_seen_at,s.created_at,s.updated_at,s.reviewed_at,s.reviewed_by
+        FROM agent_mapper.tier3_mapping_staging s
+        LEFT JOIN agent_mapper.canonical_columns c ON c.canonical_id=s.canonical_id
+        LEFT JOIN agent_mapper.lob_targets t ON t.lob_target_id=s.lob_target_id
+        WHERE s.archived=0
+        ORDER BY s.created_at DESC,s.tier3_staging_id
+    """)
 
 
 def create_staging(connection, payload):
@@ -130,6 +165,13 @@ def create_staging(connection, payload):
     try:
         lock_catalogue(connection, "Shared")
         lock_memory(connection)
+        if record["lob_target_id"] and not record["output_schema_id"]:
+            target = connection.execute(
+                "SELECT output_schema_id FROM agent_mapper.lob_targets WHERE lob_target_id=?",
+                record["lob_target_id"],
+            ).fetchone()
+            if target:
+                record["output_schema_id"] = target[0]
         validate_output_scope(connection, record)
         if not usable({**record, "active": True}, snapshot(connection, include_instances=True)):
             raise ValueError(
@@ -182,6 +224,16 @@ def review_staging(connection, identifier, action):
         operation = str(uuid4())
         version_id = current_version(connection)["catalogue_version_id"]
         if action == "approve":
+            header_hash = hashlib.sha256(record["normalized_header"].encode()).hexdigest()
+            if connection.execute(
+                "SELECT 1 FROM agent_mapper.tier3_mapping_registry WHERE header_hash=?",
+                header_hash,
+            ).fetchone():
+                raise HTTPException(
+                    409,
+                    "This header already has a production entry. "
+                    "Move that entry back to staging before approving another.",
+                )
             if record.get("discovered_by") == "ai" and record["decision_kind"] == "mapping":
                 import json
 
@@ -226,7 +278,7 @@ def review_staging(connection, identifier, action):
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                 registry_id,
                 record["normalized_header"],
-                hashlib.sha256(record["normalized_header"].encode()).hexdigest(),
+                header_hash,
                 record["canonical_id"],
                 record["lob_target_id"],
                 record["lob"],
@@ -319,6 +371,61 @@ def set_registry_active(connection, identifier, active):
         raise
 
 
+def return_to_staging(connection, identifier):
+    try:
+        lock_catalogue(connection, "Shared")
+        lock_memory(connection)
+        found = rows(
+            connection,
+            """SELECT r.* FROM agent_mapper.tier3_mapping_registry r
+            JOIN agent_mapper.tier3_mapping_staging s
+                ON s.tier3_staging_id=r.approved_from_staging_id
+            WHERE r.tier3_mapping_id=? AND s.review_status='approved' AND s.archived=0""",
+            identifier,
+        )
+        if not found:
+            raise HTTPException(
+                404, "Production entry with an approved staging record was not found."
+            )
+        registry = normalize_row(found[0])
+        staging_id = registry["approved_from_staging_id"]
+        connection.execute(
+            "DELETE FROM agent_mapper.tier3_mapping_registry WHERE tier3_mapping_id=?", identifier
+        )
+        connection.execute(
+            """UPDATE agent_mapper.tier3_mapping_staging
+            SET review_status='pending',reviewed_at=NULL,reviewed_by=NULL,discovery_key=NULL,
+                updated_at=SYSUTCDATETIME() WHERE tier3_staging_id=?""",
+            staging_id,
+        )
+        operation = str(uuid4())
+        version_id = current_version(connection)["catalogue_version_id"]
+        append_event(
+            connection,
+            operation,
+            "tier3_registry",
+            identifier,
+            "tier3_registry_returned",
+            before=registry,
+            catalogue_version_id=version_id,
+        )
+        append_event(
+            connection,
+            operation,
+            "tier3_staging",
+            staging_id,
+            "tier3_staging_reopened",
+            before={"review_status": "approved"},
+            after={"review_status": "pending"},
+            catalogue_version_id=version_id,
+        )
+        connection.commit()
+        return {"tier3_staging_id": staging_id, "review_status": "pending"}
+    except Exception:
+        connection.rollback()
+        raise
+
+
 def validate_output_scope(connection, record):
     identifier = record.get("output_schema_id")
     if not identifier:
@@ -326,12 +433,14 @@ def validate_output_scope(connection, record):
     from app.output_schema.catalogue import schema_details
 
     schema = schema_details(connection, identifier)
-    if not schema["active"] or (record.get("lob") and record["lob"] != schema["source_lob"]):
-        raise ValueError("The output schema is inactive or contradicts source LOB.")
-    if record["decision_kind"] == "mapping" and not any(
-        item["output_column_id"] == record["lob_target_id"]
-        and item["canonical_id"] == record["canonical_id"]
-        and item["active"]
-        for item in schema["columns"]
+    if record.get("lob") and record["lob"] != schema["source_lob"]:
+        raise ValueError("The output schema and source LOB must match.")
+    if (
+        record["decision_kind"] == "mapping"
+        and not connection.execute(
+            "SELECT 1 FROM agent_mapper.lob_targets WHERE output_schema_id=? AND lob_target_id=?",
+            identifier,
+            record["lob_target_id"],
+        ).fetchone()
     ):
         raise ValueError("Mapping must belong to the selected output schema.")

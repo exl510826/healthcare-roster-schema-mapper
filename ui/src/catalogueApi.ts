@@ -25,8 +25,10 @@ export async function catalogueRequest<T>(path: string, options: RequestInit = {
 export const saveCatalogue = (path: string, value: CanonicalInput | LobInput, isNew: boolean) =>
   catalogueRequest<{ version: Version }>(path, { method: isNew ? 'POST' : 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
 
-export async function downloadCatalogue(format: 'csv' | 'json', kind: 'canonical' | 'lob') {
-  const response = await fetch(`/api/catalogue/export?format=${format}&kind=${kind}`);
+export async function downloadCatalogue(format: 'csv' | 'json', kind: 'canonical' | 'lob', outputSchemaId?: string) {
+  const query = new URLSearchParams({ format, kind });
+  if (outputSchemaId) query.set('output_schema_id', outputSchemaId);
+  const response = await fetch(`/api/catalogue/export?${query}`);
   if (!response.ok) throw new Error('Export failed. Check the backend and retry.');
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement('a'); link.href = url; link.download = `catalogue-${kind}.${format}`;

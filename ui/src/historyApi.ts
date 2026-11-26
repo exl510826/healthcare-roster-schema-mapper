@@ -15,7 +15,7 @@ export type AuditEvent = {
   created_at: string; before_state: Record<string, unknown> | null; after_state: Record<string, unknown> | null;
   metadata: { backfilled?: boolean; bulk_operation?: boolean; selected_count?: number } | null;
 };
-export type HistoryPage = { items: HistoryRecord[]; total: number; page: number; page_size: number; audit_boundary: string };
+export type HistoryPage = { items: HistoryRecord[]; total: number; status_counts?: Record<string, number>; page: number; page_size: number; audit_boundary: string };
 export type EventPage = { items: AuditEvent[]; total: number; page: number; page_size: number };
 export const historyQuery = (filters: HistoryFilters) => new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
 export const getHistory = (filters: HistoryFilters, page: number, pageSize: number, signal?: AbortSignal) =>

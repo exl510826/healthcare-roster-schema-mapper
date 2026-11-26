@@ -220,11 +220,14 @@ def serialize_snapshot(snapshot):
 def parse_import(content: bytes, format: str):
     if len(content) > 5 * 1024 * 1024:
         invalid([{"row": 0, "field": "file", "message": "Catalogue imports are limited to 5 MiB."}])
+    lob_records = []
     try:
         text = content.decode("utf-8-sig")
         if format == "json":
             data = json.loads(text)
             records = data.get("canonical_columns") if isinstance(data, dict) else data
+            if isinstance(data, dict):
+                lob_records = data.get("lob_targets", [])
         elif format == "csv":
             reader = csv.DictReader(io.StringIO(text, newline=""))
             if not reader.fieldnames or len(set(reader.fieldnames)) != len(reader.fieldnames):
@@ -241,30 +244,32 @@ def parse_import(content: bytes, format: str):
             raise ValueError("Choose csv or json.")
         if not isinstance(records, list) or not 1 <= len(records) <= 5000:
             raise ValueError("Expected 1–5000 canonical records.")
+        if not isinstance(lob_records, list) or len(records) + len(lob_records) > 5000:
+            raise ValueError("lob_targets must be an array. The combined limit is 5,000 records.")
     except (ValueError, UnicodeError, csv.Error, RecursionError) as error:
         invalid([{"row": 0, "field": "file", "message": f"Invalid import: {error}"}])
-    validated, errors, identifiers = [], [], set()
-    for row, record in enumerate(records, 1):
-        try:
-            item = validate_record(record, row=row)
-            identifier = item["canonical_id"].casefold()
+    canonicals, targets, errors = [], [], []
+    for source, validated, kind, key in (
+        (records, canonicals, "canonical", "canonical_id"),
+        (lob_records, targets, "lob", "lob_target_id"),
+    ):
+        identifiers = set()
+        for row, record in enumerate(source, 1):
+            try:
+                item = validate_record(record, kind, row)
+            except HTTPException as error:
+                errors.extend(error.detail)
+                continue
+            identifier = item[key].casefold()
             if identifier in identifiers:
-                invalid(
-                    [
-                        {
-                            "row": row,
-                            "field": "canonical_id",
-                            "message": "Duplicate canonical_id in import.",
-                        }
-                    ]
+                errors.append(
+                    {"row": row, "field": key, "message": f"Duplicate {key} in import."}
                 )
             identifiers.add(identifier)
             validated.append(item)
-        except HTTPException as error:
-            errors.extend(error.detail)
     if errors:
         invalid(errors)
-    return validated
+    return canonicals, targets
 
 
 def render_csv(records, fields):

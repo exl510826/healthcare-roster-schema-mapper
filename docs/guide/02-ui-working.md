@@ -2,29 +2,29 @@
 
 [Guide index](README.md) · [Main guide](../AGENT-MAPPER-EXPLAINED.md) · [Table relationships](06-terms-database-memory.md)
 
-Updated 20 October 2026. This describes the current five-page UI, header score explanations, and whole-sheet approval. Examples are fictional.
+This guide covers the workspace, header review, and whole-sheet approval. Examples are fictional.
 
 ## Candidate search update — 25 October 2026
 
-Top-K shows **Hybrid rank**, a separate **Cosine** score, BM25/cosine positions and RRF score. Hover over a candidate for more evidence. Settings shows **Window per search: 10** and **Final Top-K: 5** by default. JEV/Qwen stars still show advice; old saved runs keep their original labels.
+Top-K shows **Hybrid rank**, a separate **Cosine** score, BM25/cosine positions and RRF score. Hover over a candidate for more evidence. **System Information** shows the search window of 10 and final Top-K of 5 by default.
 
 [Examples, window 10 and table flow](09-hybrid-candidate-search.md).
 
-## The page order
+## Start and track a file
 
 ```mermaid
 flowchart LR
-  W["Mapping Workspace<br/>watch progress"] --> H["Header Detection History<br/>upload and confirm labels"]
-  H --> M["Mapping History<br/>review and approve meanings"]
-  M --> C["Canonical Columns<br/>field dictionary"]
-  C --> S["Settings<br/>models, rules and knowledge"]
+  P["Process a File<br/>choose a format and upload"] --> H["Review Headers<br/>confirm column headings"]
+  H --> M["Map Columns<br/>review and approve the mapping"]
+  P -.-> L["File Lifecycle<br/>see status and next action"]
+  M --> E["Past Mappings<br/>reopen and download approved results"]
 ```
 
-This is the sidebar order, not a rule that you must visit all five every time.
+Refreshing the browser opens **Process a File**. To resume work, open **Observability → File Lifecycle** and choose the action beside your sheet.
 
-## Mapping Workspace: the overview
+## File Lifecycle
 
-Use Workspace to see which stage each sheet has reached. It does not duplicate the upload/header-history page.
+Use **File Lifecycle** to see which stage each sheet has reached and what to do next.
 
 ```text
 Headers Pending → Mapping Locked → Metrics Pending
@@ -35,29 +35,26 @@ Headers Saved → Mapping Approved → Approved Metrics / Exports
 
 | Control | What it does | Does it save mappings? |
 |---|---|---|
-| Search processing status | Filters loaded cards by filename/sheet text. | No. |
-| LOB Output filter | Loads records for that output context. | No. |
-| Processing stage | Filters pending, approved or attention cases. | No. |
+| Search by file or sheet name | Finds a file or sheet among the loaded cards. | No. |
+| Status cards | Show groups such as mappings awaiting approval or sheets that need attention. | No. |
 | Refresh status | Rereads stored progress. | No. |
-
-If a status refresh fails, Mapping Workspace keeps the last loaded cards on screen and shows a warning. It retries automatically, or you can click **Refresh status**.
 | Continue Header Review | Opens the relevant header editor. | Not by itself. |
 | Start Mapping | Opens the confirmed sheet's mapping editor; first entry can start its job. | Creates/processes a draft run, not approval. |
 | Continue/View Mapping | Opens its existing run. | Completed results are reused. |
 | View Stage Metrics | Expands the saved resolution summary. | No. |
 
-Visible Workspace refreshes about every 10 seconds and when it regains focus. Its summary counts describe the loaded page. Paging is based on files; a workbook with several sheets can create several cards.
+File Lifecycle refreshes about every 10 seconds while visible and when it regains focus. If a refresh fails, the last loaded results stay visible. The counts describe the current page, and a workbook with several sheets can have several cards.
 
 **Example:** 16/16 processed and 0 unresolved means the job has proposed outcomes. A separate Mapping Approved stage tells you whether a person accepted them.
 
 **Tables behind this page:** source files/sheets/headers, workflow state, header confirmations and latest mapping runs. The backend builds cards from these facts; there is no dedicated “workspace table.”
 
-## Header Detection History: select an output and upload
+## Process a File
 
-Choose **LOB Output** before uploading. Choose Medicaid Provider Demographics V1 for the original fixed output, or **V2 — repeating fields** for repeated Specialty/Language columns. Existing uploads keep their selected version.
+Use **Choose Output Format** to select the set of standard columns for the file. Use **Select a File to Map** to upload the Excel or CSV. Then choose **Review uploaded headers** or **View File Lifecycle**.
 
 ```text
-Select V1
+Choose an output format
   Browser remembers it for the next upload.
   No new source file exists in SQL yet.
 
@@ -66,7 +63,7 @@ Upload File
   SQL gets one source_files row and one source_sheets row per worksheet.
 ```
 
-The selected output also filters header cards. Choosing a different output does not silently change a previously uploaded file's schema.
+Each uploaded file keeps the output format selected when it was uploaded.
 
 The app accepts `.xlsx` and UTF-8 `.csv`. Unsupported, empty, corrupt or oversized attempts show an error. A failed attempt is not presented as a successfully confirmed file. Review/Retry lets you choose the file again.
 
@@ -77,28 +74,25 @@ The app accepts `.xlsx` and UTF-8 `.csv`. Unsupported, empty, corrupt or oversiz
 | Headers Saved | The current extraction has a usable confirmation. |
 | Sheet Rejected | This sheet was rejected with a reason; sibling sheets are unaffected. |
 
-Search sheets and Header status filter the cards. Refresh files reloads the list. Previous/More files pages stored uploads.
+Use the status cards and search to find sheets in **Review Headers**. **Refresh sheets** reloads the list, and **Previous files** and **More files** move between pages.
 
 This page contains header actions and **Headers Excel / Headers JSON**. Mapping metrics and mapping exports belong to Mapping History.
 
 ## Open Header Detection and check the row
 
-1. Open **Header Detection** or **View / Edit Headers** on the sheet card.
-2. Check the **Worksheet** selector.
-3. Inspect the row preview. A highlighted suggestion is a structural guess, not an AI approval.
-4. Use the suggestion or choose a visible row yourself.
-5. If needed, use **Preview selected row**.
-6. Click **Extract Headers**.
-7. Inspect the extracted columns and their Details.
-8. Click **Save Header**.
+1. Open **Review Sheet Headers** on the sheet card. Each sheet has its own card in **Review Headers**.
+2. Check the row Mapper Agent selected. To change it, click a different row number in the preview or enter the row number. Use **Preview selected row** if needed.
+3. Click **Extract Headers**, then check the extracted columns.
+4. Click **Save Header**. The green box directly below it has the **Go to Mapping** link.
+5. To decline the sheet, use **Reject Sheet** beside **Save Header**.
 
 Open **Header detection scores and reasons** to see why a row was suggested. The score combines layout, known healthcare labels, active catalogue aliases, and the following records. `Language 1` and `Language_42` are valid labels. Long headers such as `Legal First Name of the Individual Healthcare Practitioner...` also count when they start with a recognizable field name. Instructions such as `Please provide NPI...` do not gain credit simply for mentioning NPI.
 
-Example: the mixed scalar/vector sample now suggests row 1 with score **0.908**, recognizes all 12 labels, and explains the four numbered language columns. Scores rank candidates; they are not probabilities. Ambiguous results still require your explicit choice. A reused saved header shows its saved row without a new score.
+Example: the mixed scalar/vector sample suggests row 1 with score **0.908**, recognizes all 12 labels, and explains the four numbered language columns. Scores rank candidates. An ambiguous suggestion is selected for review and still requires a person to extract and save it. A reused header shows the saved row.
 
 The long descriptive-header workbook suggests **row 4**, with score **0.900**. Its reasons include `14 long field descriptions recognized as labels.` Long labels and in-cell line breaks are preserved when you extract them.
 
-For a multi-sheet workbook, choose a **sheet type** when the app cannot infer one from the sheet name. Known names can already have a type.
+For a multi-sheet workbook, choose a **sheet type** near **Save Header** when the app asks for one. Use **Back to sheets to review** to open another sheet.
 
 ```text
 Excel/UI row 4 → backend header_row = 3
@@ -121,10 +115,8 @@ You choose row 4 → Extract Headers → Save Header.
 | Preview | Reads file/state; no saved extraction. |
 | Extract Headers | New source_headers + extraction revision + layout fingerprint. |
 | Save Header | Fixed header_confirmations snapshot + current sheet_workflows pointer + audit. |
-| Reject File | Rejection state/reason for the selected sheet + audit. |
+| Reject Sheet | Rejection state/reason for the selected sheet + audit. |
 | Reopen / Edit | Clears rejection/confirmation gate with a reason; confirm the usable extraction again. |
-
-There is **no Manual Mapping button next to Save Header**. After saving, use Workspace or Mapping History to open mapping.
 
 ### If the identical file returns
 
@@ -284,7 +276,7 @@ The summary includes affected columns even when your search/filter hides their r
 | Validation failed or did not cover every column | Read the error and click **Retry validation**. It only reloads checks. |
 | Ready for your approval | The saved draft has no approval blockers. You still decide whether to approve it. |
 
-When every column reuses an exact approved Tier 0 decision, a green **Auto-approved (Tier 0)** notification appears in the top-right corner on any page. It names the workbook and sheet. Choose **View approved mapping** to open the result, or dismiss it. The approval remains visible in Mapping Workspace, Mapping History, and above the mapping grid. The export links are available immediately. Use **Edit Mapping** to make a new draft if you need to correct the result.
+When every column reuses an exact approved Tier 0 decision, a green **Auto-approved (Tier 0)** notification appears in the top-right corner on any page. It names the workbook and sheet. Choose **View approved mapping** to open the result, or dismiss it. You can find the approval in **File Lifecycle**, **Past Mappings**, and above the mapping grid. The export links are available immediately. Use **Edit Mapping** to make a new draft if you need to correct the result.
 
 An informational warning, such as “source integer; canonical string,” does not automatically block human approval. The box lists the rules that actually prevent approval; Details still shows the other warnings for your review. “31 resolved” means 31 choices exist, not that every choice has passed the approval checks.
 
@@ -300,7 +292,7 @@ An informational warning, such as “source integer; canonical string,” does n
 
 Earlier approved exports remain fixed. After re-extraction, an older mapping can stay viewable, but a stale link cannot approve new work for the changed header revision.
 
-## Canonical Columns: manage the dictionary
+## Standard Columns
 
 Tabs: **Canonical definitions**, **LOB targets**, **Version history**.
 
@@ -323,34 +315,37 @@ The mapping dropdown searches and the catalogue page search serve separate purpo
 
 Save canonical, target management, activation and imports commit configuration immediately. They are separate from Save Draft on a mapping.
 
-V1 names/types/default/allowed pairs are fixed. Metadata edits must stay within validation. A structural output change needs a new output version; there is no normal new-schema authoring wizard.
+The page shows the active output version, initially V2. **Manage output versions** lists the available versions and lets you switch which one new rosters use. Existing rosters keep their original format.
 
 ### Import, export and version history
 
-Catalogue import accepts UTF-8 JSON/CSV, up to 5 MiB and 1–5000 canonical records. CSV list fields use `|`; JSON uses arrays. It merges by canonical ID; omitted records are not silently deleted. The entire validated import succeeds or fails together.
+Choose **Add Standard Column** to open a dialog. Enter the field details, choose its output field, and select **Save Standard Column**. If a value needs fixing, the dialog keeps what you entered and shows the error beside the save button.
+
+**Import catalogue** and **Output format** are below the tables. Choose **Download sample** to see how to link a standard column to its output field. Edit the sample and upload it to save both together. For example, the sample links `EXAMPLE_DIRECTORY_CODE` to the output field `ExampleDirectoryCode`. You can also import a CSV with standard columns only. In CSV, write multiple aliases as `NPI Number|Provider NPI`. Use **Download all staging rows (CSV)** in **Tier 3 Review** to export entries awaiting review.
 
 Catalogue export is editable field/target configuration, not a full database backup or transformed roster. Version history shows saved snapshots/hashes. A meaningful change creates a version; a no-op save need not create another one. There is no normal restore-old-version button.
 
-Catalogue changes can make the current semantic index stale. Settings → Rebuild Index prepares current search vectors. Adding an alias does not by itself approve Tier 3 knowledge.
+Catalogue changes can make the current semantic index stale. **System Information → Rebuild Index** prepares the current search vectors. Adding an alias does not approve Tier 3 knowledge.
 
 Creating a numbered vector instance is operational work, so it does not create another catalogue version. Generated instances are not ordinary editable target definitions. Once a vector has instances, its kind/template cannot be redefined in place. V1 structural definitions remain frozen.
 
-## Settings: reference, models, rules and Tier 3 review
+## Tier 3 Review and System Information
 
 | Section | What it shows | Actions/effects |
 |---|---|---|
-| Runtime overview | Local app/database arrangement. | Reference. |
-| Output schema | V1 fields, outputs, types and value-rule descriptions. | Reference; not transformed provider rows. |
-| Tier 3 staging | Pending/approved/rejected discoveries. | Review filters; approve/reject entries. |
-| Production registry | Reviewed reusable knowledge and scope. | Activate/deactivate; inspect entries. |
+| Tier 3 staging | Pending, approved, and rejected entries in Tier 3 Review. | Approve, reject, or move an approved entry back to Pending. |
+| Production registry | Reviewed reusable knowledge and scope in Tier 3 Review. | Activate, deactivate, or move entries back to staging. |
+| Runtime overview | Local app and database details in System Information. | Check services. |
 | Semantic retrieval | Model/revision/dimension/index state/Top-K. | Refresh semantic status and Rebuild Index. |
 | AI recommendations | Local-only mode, JEV key/enabled state, Qwen/routing configuration. | Backend-controlled configuration, not an in-browser secret editor. |
 | Governance policy | Rule/calibration versions and 1% target. | Reference/retry on read failure. |
 | LOB targets | Current target reference. | Management is on Canonical Columns. |
 
-Tier 3 filters narrow entries by header/context/status/date/meaning. Approving a staging entry immediately promotes valid knowledge and writes audit; it does not approve the original source sheet.
+Use the **All staged entries**, **Pending**, **Approved**, or **Rejected** cards to switch lists. Production allows one entry per normalized header across all versions. For example, if `given name` is approved for V2, move it back to staging before approving `Given Name` for V3. The action stops Tier 3 from using the old entry and records the change in the audit trail.
 
-The **Stage a manual registry candidate** form creates a pending entry, not an active answer. Current limitation: it omits output-schema selection, so a NULL-schema record does not become V1 knowledge. Do not treat the form's presence as proof that every V1 scope can be entered there.
+**Download all staging rows (CSV)** exports the pending, approved, and rejected staging records across all pages, independently of the current filters.
+
+The **Stage a manual registry candidate** form creates a pending entry. A manual mapping inherits its output version from the selected target. The form’s `NO_VALID_MAPPING` choice creates a legacy entry because it has no target to supply an output version.
 
 Refreshing semantic status can call the local embedding model. Rebuild Index writes index/vector data. Neither operation requires paid JEV. A configured JEV key is not proof that a live remote request currently succeeds.
 

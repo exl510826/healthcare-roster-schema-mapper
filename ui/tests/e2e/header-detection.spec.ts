@@ -95,14 +95,15 @@ test('healthcare instructions do not outrank real labels after a preamble', asyn
   await expect(page.getByText('4 of 4 filled cells match known column labels.')).toBeVisible();
 });
 
-test('ambiguous all-text input still requires manual choice before extraction', async ({ page, request }) => {
+test('ambiguous all-text input preselects a suggestion and accepts a reviewer override', async ({ page, request }) => {
   const item = await upload(request, 'One,Two\nThree,Four\n');
+  const preview = await (await request.get(item.root + '/preview')).json();
   await page.goto(route(item.file));
   await expect(page.getByText(/Ambiguous suggestion/)).toBeVisible();
-  await expect(page.getByLabel('Header row (starts at 1)')).toHaveValue('');
-  await expect(page.getByRole('button', { name: 'Extract Headers', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: 'Select row 1', exact: true }).click();
+  await expect(page.getByLabel('Header row (starts at 1)')).toHaveValue(String(preview.suggested_header_row + 1));
   await expect(page.getByRole('button', { name: 'Extract Headers', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save Header', exact: true })).toBeDisabled();
+  expect((await (await request.get(item.root + '/workflow')).json()).header_status).toBe('pending');
   await page.getByRole('button', { name: 'Select row 2', exact: true }).click();
   await page.getByRole('button', { name: 'Extract Headers', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save Header', exact: true })).toBeEnabled();

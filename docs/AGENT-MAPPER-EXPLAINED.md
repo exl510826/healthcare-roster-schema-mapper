@@ -136,7 +136,8 @@ Uploading starts header work. **Entering a confirmed sheet's mapping editor for 
 | **Header Detection History** | Upload files, inspect/reject/reopen sheets, confirm headers and download header reports. | “The real header is row 4.” |
 | **Mapping History** | Start or resume mapping, review mapping revisions, inspect metrics and download approved mapping reports. | “Continue M1” or “View approved M2.” |
 | **Canonical Columns** | Manage the field dictionary, allowed output relationships, aliases and catalogue history. | “NPI 1 is another spelling of PROVIDER_NPI.” |
-| **Settings** | Inspect output definitions, model/policy settings and review Tier 3 knowledge. | “Approve this discovery for future reuse.” |
+| **Tier 3 Review** | Approve or reject staged entries. | “Approve this discovery for future reuse.” |
+| **System Information** | Inspect model settings, policy and index status. | “Check whether the semantic index is ready.” |
 
 Workspace is the overview. Header work and mapping work have separate pages and separate saved states. There is no Manual Mapping button beside Save Header.
 
@@ -179,7 +180,7 @@ A **card is not a database table**. It is a view assembled from several tables. 
 | Header or mapping export | `GET .../headers-export` or `/sheet-runs/{run}/export` | The chosen saved snapshot | Adds an `export_generated` audit event; does not change the approved answer. |
 | Catalogue save/import | Catalogue APIs | Definitions/targets/current version | Catalogue tables, `catalogue_versions`, `audit_events`. |
 | Settings: Rebuild Index | `POST /api/semantic/rebuild` | Current catalogue and local model | `semantic_index_versions`, `canonical_embeddings`. |
-| Settings: approve discovery | Tier 3 review API | Pending discovery, scope, active definitions | `tier3_mapping_staging`, `tier3_mapping_registry`, `audit_events`. |
+| Approve a discovery in Tier 3 Review | Tier 3 review API | Pending discovery, scope, active definitions | `tier3_mapping_staging`, `tier3_mapping_registry`, `audit_events`. |
 
 The exact current sheet prefix is `/api/files/{file}/sheets/{sheet}`. Curly-braced values are real IDs supplied by the app.
 
@@ -767,7 +768,7 @@ These are maximums. A smaller remainder makes a smaller request. JEV batches als
 
 ### 6.4 JEV's request, using the actual builder
 
-Endpoint: `POST https://jevmodel.org/v1/systemone`.
+The backend calls TypeSafe at `POST https://api.typesafe.ai/v1/systemone` using `TYPESAFE_API_KEY`.
 
 The backend sends the key in its Authorization header and a stable request ID in `Idempotency-Key`. The browser does not receive the key. It is deliberately absent from the example below.
 
@@ -1119,7 +1120,7 @@ Your configured thresholds may differ. The UI uses the saved thresholds for that
 | Timeout / disabled / malformed response | The factual status; no made-up score. |
 | Input too large | Local/manual fallback without sending an invalid hosted request. |
 
-Older runs may lack some fields. The UI shows unavailable evidence rather than recreating it. JEV's documented response contains a choice, probabilities and confidence; it does not contain free-form written reasoning. See [JEV API documentation](https://jevmodel.org/docs/).
+Older runs may lack some fields. The UI shows unavailable evidence rather than recreating it. TypeSafe JEV returns the chosen field, its confidence, and the probabilities for every option. [TypeSafe API documentation](https://api.typesafe.ai/docs)
 
 ### 6.10 Four numbers that answer different questions
 
@@ -1298,7 +1299,7 @@ If you change headers instead, H2 receives new header identities. Old H1 mapping
 | Approval | Your statement | Main result |
 |---|---|---|
 | Approve File Mapping | “I reviewed all these column choices for this sheet.” | Reviewed decisions, whole-sheet snapshot and eligible memory. |
-| Approve staging entry in Settings | “This discovered meaning is suitable for future files in its scope.” | Active Tier 3 registry knowledge. |
+| Approve a staged entry in Tier 3 Review | “This discovered meaning is suitable for future files in its scope.” | Active Tier 3 registry knowledge. |
 
 A model can create a pending staging entry before sheet approval. It cannot directly insert trusted registry knowledge. Approving the sheet does not automatically promote all staging entries to Tier 3.
 
@@ -1516,7 +1517,7 @@ Captures begin with migration 014 and the updated worker. Older prompts are not 
 | Main fields | `tier3_staging_id`, `normalized_header`, `review_status`, `output_schema_id`, `occurrence_count`, `provenance_json` |
 | Connected to | Optional source header/decision/index references; canonical, target and output-schema FKs. |
 | Who writes it? | Clear model discoveries may create/update pending entries before sheet approval; Settings can stage and review entries. |
-| Where do I see its effect? | Settings → staging entries. Pending/rejected entries do not answer runtime Tier 3 lookups. |
+| Where do I see its effect? | Tier 3 Review → Staging entries. Active approvals are available for Tier 3 lookups. |
 
 **Example:** national prov identifier → PROVIDER_NPI is pending. Repeated identical pending discoveries can increase occurrence_count.
 
@@ -2110,7 +2111,8 @@ A V1 alias/description can explain incoming wording. Changing the fixed names/ty
 
 | Behavior | Source |
 |---|---|
-| Overview page | [ui/src/WorkspaceOverview.tsx](../ui/src/WorkspaceOverview.tsx) |
+| Upload page | [ui/src/ProcessFile.tsx](../ui/src/ProcessFile.tsx) |
+| File Lifecycle | [ui/src/FileLifecycle.tsx](../ui/src/FileLifecycle.tsx) |
 | Header history and upload | [ui/src/HeaderDetectionHistory.tsx](../ui/src/HeaderDetectionHistory.tsx) |
 | Header editor | [ui/src/HeaderDetection.tsx](../ui/src/HeaderDetection.tsx) |
 | Mapping editor and metrics | [ui/src/BulkMappingReview.tsx](../ui/src/BulkMappingReview.tsx) |
