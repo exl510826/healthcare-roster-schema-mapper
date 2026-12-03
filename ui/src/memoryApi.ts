@@ -16,6 +16,7 @@ export type MemoryResult = {
 export type RegistryEntry = {
   tier3_staging_id?: string; tier3_mapping_id?: string; normalized_header: string;
   canonical_id: string | null; lob_target_id: string | null; decision_kind: 'mapping' | 'no_mapping';
+  output_schema_id?: string | null;
   lob: string | null; state: string | null; provider_name: string | null;
   discovered_by?: string; reasoning_summary?: string; review_status?: 'pending' | 'approved' | 'rejected';
   active?: boolean; created_at: string;

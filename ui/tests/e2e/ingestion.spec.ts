@@ -5,11 +5,13 @@ const fixture = (name: string) => path.resolve('../backend/tests/fixtures', name
 
 test('workbook sheets, override, duplicate/blank headers, re-extraction and refresh', async ({ page, request }, testInfo) => {
   await page.goto('/#workspace');
-  await page.getByLabel('LOB Output').selectOption('');
+  await page.getByLabel('Output format').selectOption('');
   await page.getByLabel('Roster file', { exact: true }).setInputFiles(fixture('multiple_sheets.xlsx'));
-  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'multiple_sheets.xlsx', exact: true }) }).first().getByRole('link', { name: 'Header Detection', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Review uploaded headers' })).toBeVisible();
+  await page.getByRole('link', { name: 'Review Headers', exact: true }).click();
+  await page.getByRole('article', { name: 'Sheet Roster', exact: true }).filter({ hasText: 'multiple_sheets.xlsx' }).first().getByRole('link', { name: 'Review Sheet Headers', exact: true }).click();
   await expect(page.getByText('multiple_sheets.xlsx', { exact: true })).toBeVisible();
-  await page.getByLabel('Worksheet').selectOption({ label: 'Roster' });
+  await expect(page.getByRole('heading', { name: 'Row preview · Roster' })).toBeVisible();
   await expect(page.getByText('Suggested header: row 4.', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Row preview' })).toBeVisible();
   await page.getByLabel('Header row (starts at 1)').fill('5');
@@ -40,10 +42,12 @@ test('workbook sheets, override, duplicate/blank headers, re-extraction and refr
   expect(headers[3].raw_header).toBe('');
   expect(headers[3].sample_values[0]).toHaveLength(100);
   expect(headers[0].neighbor_headers.left).toBeNull();
+  const headersUrl = page.url();
   await page.reload();
+  await page.goto(headersUrl);
   await expect(page.getByRole('region', { name: 'Extracted headers' })).toBeVisible();
   await expect(page.getByLabel('Header row (starts at 1)')).toHaveValue('4');
-  await expect(page.getByLabel('Worksheet')).toHaveValue(selected.source_sheet_id);
+  await expect(page.getByRole('heading', { name: 'Row preview · Roster' })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('mobile-extraction.png'), fullPage: true, animations: 'disabled' });
@@ -51,13 +55,11 @@ test('workbook sheets, override, duplicate/blank headers, re-extraction and refr
 
 test('CSV upload, preview, extraction and malformed-file feedback', async ({ page }, testInfo) => {
   await page.goto('/#workspace');
-  await page.getByLabel('LOB Output').selectOption('');
+  await page.getByLabel('Output format').selectOption('');
   await page.getByLabel('Roster file', { exact: true }).setInputFiles(fixture('simple.csv'));
-  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'simple.csv', exact: true }) }).first().getByRole('link', { name: 'Header Detection', exact: true }).click();
-  await expect(page.getByLabel('Worksheet').getByRole('option')).toHaveCount(1);
-  await expect(page.getByLabel('Worksheet').getByRole('option')).toHaveText('CSV');
+  await page.getByRole('link', { name: 'Review uploaded headers' }).click();
+  await expect(page.getByRole('heading', { name: 'Row preview · CSV' })).toBeVisible();
   await expect(page.getByText('Suggested header: row 1.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Use suggested row' }).click();
   await page.getByRole('button', { name: 'Extract Headers', exact: true }).click();
   const region = page.getByRole('region', { name: 'Extracted headers' });
   await expect(region.getByRole('cell', { name: 'Name', exact: true })).toBeVisible();

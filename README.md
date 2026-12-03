@@ -1,8 +1,8 @@
-# Agent-Mapper
+# Mapper Agent
 
 **Turn inconsistent healthcare roster headers into reviewed, reusable column mappings.**
 
-Healthcare providers send the same information under different names: `Rendering NPI`, `Provider NPI`, or just `NPI`. Agent-Mapper helps an operator connect those incoming columns to a shared definition and the correct output field, without starting from scratch for every file.
+Healthcare providers send the same information under different names: `Rendering NPI`, `Provider NPI`, or just `NPI`. Mapper Agent helps an operator connect those incoming columns to a shared definition and the correct output field, without starting from scratch for every file.
 
 ### A simple example
 
@@ -156,28 +156,32 @@ Rendering NPI,Given Name,Surname,Internal Comment
 0123456789,Asha,Rao,For internal review
 ```
 
-1. Open **Header Detection History**, choose **Medicaid Provider Demographics V1**, and upload the CSV.
-2. Review the header row, click **Extract Headers**, then **Save Header**.
-3. Open **Mapping Workspace** and click **Start Mapping** for the sheet. It shows progress as saved knowledge and available models are checked.
+1. Open **Process a File**, choose the active **Medicaid Demographics** format, and upload the CSV.
+2. Click **Review uploaded headers**. The app selects its suggested row. Check the column names, choose a different row if needed, then click **Extract Headers** and **Save Header**.
+3. Click **Go to Mapping** in the green box below **Save Header**. You can also use **Map Columns** to find sheets ready to map or continue an existing mapping.
 4. Review the mapping grid. Use the dropdowns to select the standard fields in the example table above. For `Internal Comment`, choose `NO_VALID_MAPPING` if no output field applies. A fresh database has no previous approved file mappings; suggestions depend on the configured models and still need your review.
 5. If the sheet is marked **Auto-approved (Tier 0)**, skip to export. Otherwise, **Save Draft**, enter a reviewer name, and **Approve File Mapping**. If approval is disabled, the explanation beside it identifies what needs attention and highlights affected columns.
-6. Download the approved **Mapping Excel** or **Mapping JSON** report from **Mapping History**. Reopen it later to inspect the saved decisions and revisions.
+6. Download the approved **Mapping Excel** or **Mapping JSON** report from **Past Mappings**. Reopen it later to inspect the saved decisions and revisions.
 
-**Mapping Workspace** tracks progress. **Header Detection History** owns header review. **Mapping History** owns mapping review and exports. **Canonical Columns** contains field definitions, and **Settings** shows configuration and index status.
+Use **Process a File** to choose an output format and upload a roster. This page opens when you refresh the browser. Open **Observability → File Lifecycle** to see each sheet’s status and pick up where you left off. **Header History** and **Past Mappings** contain saved results and downloads.
+
+**Standard Columns** lists the fields available for mapping. Use **Add Standard Column** to enter a standard column and its new output field in one dialog. At the bottom of the page, **Import catalogue** offers a sample JSON that links a standard column to its output field. Edit the sample and upload it to add or update both together. **Output format** shows which version new rosters use. Rebuild the semantic index in **System Information** after importing new columns.
+
+**Tier 3 Review** is where you approve or reject staged entries. Select a status card to switch lists. **Download all staging rows (CSV)** exports pending, approved, and rejected entries across all pages. In **Staging entries → Approved**, choose **Move back to staging** to put an approved entry back in Pending. **System Information** contains service diagnostics, model settings, the review policy, and the semantic index.
 
 ## Optional: enable JEV
 
-For the complete JEV → Qwen flow, use an active JEV API key and available account credit. In `backend/.env`, set:
+For the complete JEV → Qwen flow, create an API key in the [TypeSafe console](https://console.typesafe.ai/) and make sure your TypeSafe account has available credit. Set the following in `backend/.env`:
 
 ```dotenv
 LOCAL_ONLY=false
 JEV_ENABLED=true
 ```
 
-Create the ignored file `backend/backend.env` and add:
+Add your key to the ignored `backend/backend.env` file:
 
 ```dotenv
-JEVMODEL_API_KEY=your_key_here
+TYPESAFE_API_KEY=your_key_here
 ```
 
 Restart the backend after configuration changes. JEV handles unresolved columns in batches; columns it cannot confidently classify can continue to local Qwen. The mapping screen provides saved prompt/response popups and downloads after processing finishes. Keep real keys out of Git and frontend files.

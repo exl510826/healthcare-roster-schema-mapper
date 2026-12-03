@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import HeaderDetection from '../src/HeaderDetection';
@@ -42,13 +42,26 @@ it('opens a file-specific preview without mapping or extraction', async () => {
  expect(api.extractRoster).not.toHaveBeenCalled();
  expect(screen.queryByRole('heading', { name: 'Map your source columns' })).not.toBeInTheDocument();
 });
-it('never accepts an ambiguous header automatically', async () => {
+it('preselects an ambiguous suggestion and allows the reviewer to change or restore it', async () => {
  vi.mocked(api.getPreview).mockResolvedValue({ ...preview, detection_status: 'ambiguous' });
  render(<HeaderDetection fileId="file-1" />); await screen.findByText(/Ambiguous suggestion/);
+ expect(screen.getByLabelText('Header row (starts at 1)')).toHaveValue(4);
+ expect(screen.getByRole('button', { name: 'Select row 4' })).toHaveAttribute('aria-pressed', 'true');
+ expect(screen.getByRole('button', { name: 'Save Header' })).toBeDisabled();
+ expect(api.extractRoster).not.toHaveBeenCalled();
+ expect(workflow.headerAction).not.toHaveBeenCalled();
+ await userEvent.click(screen.getByRole('button', { name: 'Select row 5' }));
+ expect(screen.getByLabelText('Header row (starts at 1)')).toHaveValue(5);
+ await userEvent.click(screen.getByRole('button', { name: 'Use suggested row' }));
+ expect(screen.getByLabelText('Header row (starts at 1)')).toHaveValue(4);
+ expect(screen.getByRole('button', { name: 'Extract Headers' })).toBeEnabled();
+});
+it('leaves the row empty when there is no suggestion', async () => {
+ vi.mocked(api.getPreview).mockResolvedValue({ ...preview, detection_status: 'no_candidate', suggested_header_row: null, candidate_scores: [] });
+ render(<HeaderDetection fileId="file-1" />);
+ await screen.findByText('No header candidate found.');
  expect(screen.getByLabelText('Header row (starts at 1)')).toHaveValue(null);
  expect(screen.getByRole('button', { name: 'Extract Headers' })).toBeDisabled();
- await userEvent.click(screen.getByRole('button', { name: 'Use suggested row' }));
- expect(screen.getByRole('button', { name: 'Extract Headers' })).toBeEnabled();
 });
 it('explains ranking scores without showing them as probabilities', async () => {
  vi.mocked(api.getPreview).mockResolvedValue({ ...preview, candidate_scores: [{ row_index: 3, score: 0.9083, reasons: ['4 numbered column labels recognized.', '3 following rows look like records.'] }] });
@@ -73,11 +86,24 @@ it('keeps extraction unconfirmed until explicit Save Header', async () => {
  expect(await screen.findByRole('button', { name: 'Save Header' })).toBeEnabled();
  expect(screen.queryByText('Manual Mapping', { exact: true })).not.toBeInTheDocument();
  expect(workflow.headerAction).not.toHaveBeenCalled();
+ expect(screen.queryByRole('link', { name: 'Go to Mapping' })).not.toBeInTheDocument();
  expect(api.extractRoster).toHaveBeenCalledWith('file-1','sheet-1',3,expect.any(AbortSignal),false,0);
  await userEvent.clear(screen.getByLabelText('Header row (starts at 1)'));
  await userEvent.type(screen.getByLabelText('Header row (starts at 1)'), '5');
  expect(screen.queryByText('Manual Mapping', { exact: true })).not.toBeInTheDocument();
  expect(screen.queryByRole('region', { name: 'Extracted headers' })).not.toBeInTheDocument();
+ await userEvent.clear(screen.getByLabelText('Header row (starts at 1)'));
+ await userEvent.type(screen.getByLabelText('Header row (starts at 1)'), '4');
+ vi.mocked(workflow.headerAction).mockResolvedValue({ source_file_id: 'file-1', source_sheet_id: 'sheet-1', revision: 1, header_row: 3, header_status: 'headers_saved', mapping_enabled: true } as never);
+ const actions = within(screen.getByRole('region', { name: 'Header review actions' }));
+ const save = actions.getByRole('button', { name: 'Save Header' });
+ expect(actions.getByRole('button', { name: 'Reject Sheet' }).parentElement).toBe(save.parentElement);
+ await userEvent.click(save);
+ const next = await actions.findByRole('link', { name: 'Go to Mapping' });
+ expect(next).toHaveAttribute('href', '#mapping?view=mapping&file=file-1&sheet=sheet-1&revision=1');
+ expect(next.closest('.alert-success')).toContainElement(actions.getByText('Headers saved. This sheet is ready for mapping.'));
+ expect(save.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+ expect(workflow.headerAction).toHaveBeenCalledWith(expect.objectContaining({ revision: 1 }), 'confirm', { header_row: 3 });
 });
 it('shows actionable recoverable extraction failure and no false success', async () => {
  vi.mocked(api.extractRoster).mockRejectedValue(new Error('Cannot reach the backend.'));
@@ -87,9 +113,12 @@ it('shows actionable recoverable extraction failure and no false success', async
  expect(screen.getByRole('button', { name: 'Retry / Review' })).toBeEnabled();
  expect(screen.queryByText('Manual Mapping', { exact: true })).not.toBeInTheDocument();
 });
-it('keeps selected sheet in the route and reloads its preview', async () => {
- render(<HeaderDetection fileId="file-1" />); await screen.findByRole('region', { name: 'Row preview' });
- await userEvent.selectOptions(screen.getByLabelText('Worksheet'),'sheet-2');
- await waitFor(() => expect(api.getPreview).toHaveBeenLastCalledWith('file-1','sheet-2',null,expect.any(AbortSignal)));
- expect(window.location.hash).toContain('sheet=sheet-2');
+it('opens the chosen sheet from its link without a worksheet dropdown', async () => {
+ window.history.replaceState(null, '', '#headers?view=headers&file=file-1&sheet=sheet-2&row=4');
+ render(<HeaderDetection fileId="file-1" initialSheet="sheet-2" />);
+ await screen.findByRole('heading', { name: 'Row preview · Other' });
+ await waitFor(() => expect(api.getPreview).toHaveBeenLastCalledWith('file-1','sheet-2',4,expect.any(AbortSignal)));
+ expect(screen.getByLabelText('Header row (starts at 1)')).toHaveValue(5);
+ expect(screen.queryByLabelText('Worksheet')).not.toBeInTheDocument();
+ expect(screen.getByRole('link', { name: 'Back to sheets to review' })).toHaveAttribute('href', '#headers');
 });

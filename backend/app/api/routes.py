@@ -50,19 +50,26 @@ def create_router(connection_factory: Callable) -> APIRouter:
         domain: str = "",
         data_type: str = "",
         lob: str = "",
+        output_schema_id: str | None = None,
     ):
-        if active is None and not any((q, domain, data_type, lob)):
+        if active is None and not any((q, domain, data_type, lob, output_schema_id)):
             return read_catalogue(fetch_active_canonical_columns)
         return read_catalogue(
             lambda connection: list_canonicals(
-                connection, q, active or "true", domain, data_type, lob
+                connection, q, active or "true", domain, data_type, lob, output_schema_id
             )
         )
 
     @router.get("/lob-targets", response_model=list[LobTarget])
-    def lob_targets(q: str = "", active: Literal["all", "true", "false"] | None = None):
-        if active is None and not q:
+    def lob_targets(
+        q: str = "",
+        active: Literal["all", "true", "false"] | None = None,
+        output_schema_id: str | None = None,
+    ):
+        if active is None and not (q or output_schema_id):
             return read_catalogue(fetch_active_lob_targets)
-        return read_catalogue(lambda connection: list_lobs(connection, q, active or "true"))
+        return read_catalogue(
+            lambda connection: list_lobs(connection, q, active or "true", output_schema_id)
+        )
 
     return router

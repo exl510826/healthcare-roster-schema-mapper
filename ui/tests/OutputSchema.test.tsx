@@ -1,27 +1,31 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
-import OutputSchemaSettings from '../src/OutputSchemaSettings';
+import OutputVersionManager from '../src/OutputVersionManager';
 import { listOutputSchemas } from '../src/outputSchemaApi';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('shows source context, final output names and canonical transformation metadata separately', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ source_lob: 'MEDICAID', version: 1, columns: [{ output_column_id: 'medicaid.v1.NPI', output_column_name: 'NPI', standardized_col_name: 'PROVIDER_NPI', domain: 'Provider Identifier', data_type: 'string', transformation_rule: 'Preserve leading zeros' }] }))));
-  render(<OutputSchemaSettings />);
-  expect(await screen.findByText('PROVIDER_NPI')).toBeVisible();
-  expect(screen.getByRole('cell', { name: 'NPI' })).toBeVisible();
-  expect(screen.getByText('Preserve leading zeros')).toBeVisible();
-  expect(screen.getByText('MEDICAID', { exact: true })).toBeVisible();
-});
-
-it('shows a recoverable output-schema error', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 503 })));
-  render(<OutputSchemaSettings />);
-  expect(await screen.findByRole('alert')).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Retry schema' })).toBeEnabled();
+it('shows the active version and offers explicit activation of existing versions', async () => {
+  const onActivated = vi.fn();
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}')));
+  const schemas = [1, 2].map(version => ({
+    output_schema_id: `medicaid-v${version}`, source_lob: 'MEDICAID', schema_name: `Provider V${version}`,
+    version, active: version === 2,
+  }));
+  render(<OutputVersionManager schemas={schemas} busy={false} onActivated={onActivated}
+    perform={async action => { await action(); return true; }} />);
+  expect(screen.getByText('Active version · V2')).toBeVisible();
+  expect(screen.getByText('V1 · Provider V1 · Inactive')).not.toBeVisible();
+  await userEvent.click(screen.getByText('Manage output versions'));
+  expect(screen.getByText('V1 · Provider V1 · Inactive')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Upload new version' })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Make V1 active' }));
+  expect(fetch).toHaveBeenCalledWith('/api/output-schemas/medicaid-v1/activate', { method: 'POST' });
+  expect(onActivated).toHaveBeenCalledOnce();
 });
 
 it('rejects a failed schema lookup instead of inventing output choices', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 503 })));
-  await expect(listOutputSchemas()).rejects.toThrow('Cannot load output schemas');
+  await expect(listOutputSchemas()).rejects.toThrow('database is unavailable');
 });

@@ -78,5 +78,7 @@ test('new policy version leaves historical evaluation unchanged', async ({ page,
   const old = saved.provenance_json.governance.policy_version_id;
   const switched = await (await request.post('/api/__phase9/policy-switch')).json(); expect(switched.policy_version_id).not.toBe(old);
   expect((await (await request.get(scope + '/mapping')).json()).decisions[0].provenance_json.governance.policy_version_id).toBe(old);
-  await page.reload(); await row(page).getByRole('button', { name: 'Details A', exact: true }).click(); await expect(page.getByRole('region', { name: 'Policy details' })).toContainText(switched.policy_version_id); await capture(page, 'policy-version');
+  const mappingUrl = page.url();
+  await page.reload(); await page.goto(mappingUrl);
+  await row(page).getByRole('button', { name: 'Details A', exact: true }).click(); await expect(page.getByRole('region', { name: 'Policy details' })).toContainText(switched.policy_version_id); await capture(page, 'policy-version');
 });

@@ -35,7 +35,14 @@ beforeEach(() => {
   vi.mocked(saveMappings).mockResolvedValue(structuredClone(data));
   vi.mocked(resolveMemory).mockResolvedValue(result());
   entries = [{ tier3_staging_id: 'stage', normalized_header: 'dob', canonical_id: 'first', lob_target_id: 'lob', decision_kind: 'mapping', lob: null, state: null, provider_name: null, discovered_by: 'manual', reasoning_summary: 'Human evidence', review_status: 'pending', created_at: '2026-10-16T12:00:00' }];
-  vi.mocked(catalogueRequest).mockImplementation(async (_path, options) => options?.method === 'POST' ? {} : { items: entries, total: entries.length });
+  vi.mocked(catalogueRequest).mockImplementation(async (path, options) => {
+    if (options?.method === 'POST') return {};
+    if (!path.startsWith('tier3/staging?')) return { items: entries, total: entries.length };
+    const reviewStatus = new URLSearchParams(path.split('?')[1]).get('review_status');
+    const items = entries.filter(item => !reviewStatus || item.review_status === reviewStatus);
+    const status_counts = Object.fromEntries(['pending', 'approved', 'rejected'].map(status => [status, entries.filter(item => item.review_status === status).length]));
+    return { items, total: items.length, status_counts };
+  });
   vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url.includes('canonical') ? data.canonical_columns : data.lob_targets))));
 });
 
@@ -107,14 +114,33 @@ it.each(['Approve entry', 'Reject entry'])('Tier 3 %s sends the review action', 
   expect(await screen.findByText('Review action saved with its audit event.')).toBeVisible();
 });
 
-it('registry list and filters display active entries without staging review actions', async () => {
+it('uses the metric cards as the only staging filters', async () => {
+  render(<MemoryRegistry />);
+  await screen.findByText('Human evidence');
+  const quickFilters = within(screen.getByRole('group', { name: 'Staging review filters' }));
+  const download = screen.getByRole('link', { name: 'Download all staging rows (CSV)' });
+  expect(download).toHaveAttribute('download', 'tier3-staging.csv');
+  expect(quickFilters.getByRole('button', { name: 'Pending' })).toHaveAccessibleDescription('1');
+  await userEvent.click(quickFilters.getByRole('button', { name: 'Rejected' }));
+  expect(download).toHaveAttribute('href', '/api/tier3/staging/export');
+  expect(quickFilters.getByRole('button', { name: 'Rejected' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByLabelText('Staging review status')).not.toBeInTheDocument();
+  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+  expect(await screen.findByText('No memory entries match these filters.')).toBeVisible();
+  await userEvent.click(quickFilters.getByRole('button', { name: 'Pending' }));
+  expect(quickFilters.getByRole('button', { name: 'Pending' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await screen.findByText('Human evidence')).toBeVisible();
+});
+
+it('registry lists active entries and offers deactivation', async () => {
   entries = [{ ...entries[0], tier3_mapping_id: 'registry', tier3_staging_id: undefined, review_status: undefined, active: true }];
   render(<MemoryRegistry />);
   await userEvent.click(screen.getByRole('button', { name: 'Production registry' }));
   expect(await screen.findByText('active', { exact: true })).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Download all staging rows (CSV)' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Approve entry' })).not.toBeInTheDocument();
-  await userEvent.type(screen.getByLabelText('Memory Header filter'), 'dob');
-  await waitFor(() => expect(vi.mocked(catalogueRequest).mock.calls.some(call => call[0].includes('registry?') && call[0].includes('normalized_header=dob'))).toBe(true));
+  expect(screen.queryByRole('group', { name: 'Staging review filters' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Deactivate entry' }));
   await waitFor(() => expect(catalogueRequest).toHaveBeenCalledWith('tier3/registry/registry/deactivate', { method: 'POST' }));
 });

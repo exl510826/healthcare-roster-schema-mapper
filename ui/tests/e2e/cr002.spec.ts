@@ -25,7 +25,7 @@ async function saved(request: APIRequestContext, root: string, revision = 0) {
 }
 const hash = (file: string, sheet: string, revision = 1, run = '') => `/#workspace?view=mapping&file=${file}&sheet=${sheet}&revision=${revision}${run ? `&run=${run}` : ''}`;
 async function finished(page: Page) {
-  await expect(page.getByRole('heading', { name: 'Manual Mapping', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Map Columns', exact: true })).toBeVisible();
   await expect(page.locator('.mapping-table')).toBeVisible();
   await expect(page.getByText('Loading confirmed sheet…')).toBeHidden();
   await expect(page.getByText(/Mapping run (queued|running):/)).toBeHidden();
@@ -51,14 +51,16 @@ test.beforeAll(async ({ request }) => {
 });
 
 test('J1: discover every sheet, extract a five-slot draft and explicitly Save Header', async ({ page, request }) => {
-  await page.goto('/#header-history');
-  await expect(page.getByRole('combobox', { name: 'LOB Output', exact: true })).toBeEnabled();
+  await page.goto('/#workspace');
+  await page.getByRole('combobox', { name: 'Output format', exact: true }).selectOption(schema);
   await page.getByLabel('Roster file', { exact: true }).setInputFiles({ name: `CR002_${randomUUID()}.xlsx`, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: readFileSync(multi) });
+  await expect(page.getByRole('link', { name: 'Review uploaded headers' })).toBeVisible();
+  await page.getByRole('link', { name: 'Review Headers', exact: true }).click();
   const card = page.getByRole('article', { name: 'Sheet Provider_Demographics' }).first();
   await expect(card.getByText('Manual Mapping', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('article', { name: 'Sheet Unusual Ω' }).first()).toBeVisible();
   await page.screenshot({ path: '../.local/cr002-tests/A-sheet-dashboard.png', fullPage: true });
-  await card.getByRole('link', { name: 'Header Detection', exact: true }).click();
+  await card.getByRole('link', { name: 'Review Sheet Headers', exact: true }).click();
   await expect(page.locator('.suggested-preview-row')).toContainText('SUGGESTED');
   await page.screenshot({ path: '../.local/cr002-tests/B-suggested-row.png', fullPage: true });
   await page.getByRole('button', { name: 'Select row 1', exact: true }).click();
@@ -73,26 +75,29 @@ test('J1: discover every sheet, extract a five-slot draft and explicitly Save He
   await expect(viewport.getByText('CR002 Other Metadata', { exact: true })).toBeVisible();
   await page.screenshot({ path: '../.local/cr002-tests/C-draft-header-preview.png', fullPage: true });
   await page.getByRole('button', { name: 'Save Header', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Header Detection History', exact: true })).toBeVisible();
-  await expect(card.getByRole('status')).toContainText('Headers Saved');
-  await expect(card.getByRole('link', { name: 'View / Edit Headers', exact: true })).toBeVisible();
-  await page.reload(); await expect(card.getByRole('status')).toContainText('Headers Saved');
+  await expect(page.getByRole('link', { name: 'Go to Mapping', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Header History', exact: true }).click();
+  await expect(card.getByRole('link', { name: 'View Saved Headers', exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole('link', { name: 'Header History', exact: true }).click();
+  await expect(card).toContainText('Headers saved');
   expect((await request.get('/api/cr001/evidence')).ok()).toBeTruthy();
 });
 
 test('J2: rejection before extraction affects only its sheet; history can reopen it', async ({ page, request }) => {
   const data = await create(request);
   await page.goto(`/#workspace?view=headers&file=${data.file.source_file_id}&sheet=${data.sheet}`);
-  await expect(page.getByRole('button', { name: 'Reject File', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Reject Sheet', exact: true })).toBeEnabled();
   page.once('dialog', d => d.accept('Wrong sheet for this workflow'));
-  await page.getByRole('button', { name: 'Reject File', exact: true }).click();
-  await page.getByRole('link', { name: 'Header Detection History', exact: true }).click();
+  await page.getByRole('button', { name: 'Reject Sheet', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Header History', exact: true })).toBeVisible();
   const rejected = page.getByRole('article').filter({ has: page.getByRole('heading', { name: data.file.original_filename, exact: true }) });
-  await expect(rejected.getByRole('status')).toContainText('Sheet Rejected');
+  await expect(rejected).toContainText('Sheet rejected');
   await page.screenshot({ path: '../.local/cr002-tests/E-header-history.png', fullPage: true });
+  await rejected.getByRole('link', { name: 'View Rejected Sheet' }).click();
   page.once('dialog', d => d.accept('Rechecked and suitable'));
-  await rejected.getByRole('button', { name: 'Reopen / Edit' }).click();
-  await expect(rejected.getByRole('status')).toContainText('Headers Pending');
+  await page.getByRole('button', { name: 'Reopen Sheet' }).click();
+  await expect(page.getByRole('button', { name: 'Reject Sheet' })).toBeEnabled();
 });
 
 test('J3: bulk job, editable eight-column grid, whole-sheet approval and phase exports', async ({ page, request }) => {
@@ -116,7 +121,7 @@ test('J3: bulk job, editable eight-column grid, whole-sheet approval and phase e
   await expect(page.getByRole('link', { name: 'Mapping Excel', exact: true })).toBeVisible();
   expect((await request.get(`/api/sheet-runs/${run}/export?format=xlsx`)).ok()).toBeTruthy();
   expect((await request.get(`/api/sheet-runs/${run}/export?format=json`)).ok()).toBeTruthy();
-  await page.getByRole('link', { name: 'Mapping History', exact: true }).click();
+  await page.getByRole('link', { name: 'Past Mappings', exact: true }).click();
   const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: data.file.original_filename, exact: true }) });
   await expect(card).toContainText('Mapping Approved');
   await card.getByRole('button', { name: 'Metrics', exact: true }).click();
@@ -151,12 +156,14 @@ test('J5: changed header revision locks stale mapping links but preserves approv
   await expect(page.getByRole('link', { name: 'Mapping JSON', exact: true })).toBeVisible();
 });
 
-test('J6: refresh resumes same run without repeated model calls; unresolved review remains available', async ({ page, request }) => {
+test('J6: reopening a run after refresh reuses its results and keeps unresolved review available', async ({ page, request }) => {
   const data = await create(request);
   await saved(request, data.root);
   await page.goto(hash(data.file.source_file_id, data.sheet)); await finished(page);
   const first = page.url(); const counters = (await (await request.get('/api/cr001/evidence')).json()).models;
-  await page.reload(); await finished(page);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Process a File', exact: true })).toBeVisible();
+  await page.goto(first); await finished(page);
   expect(page.url()).toBe(first);
   expect((await (await request.get('/api/cr001/evidence')).json()).models).toEqual(counters);
   const run = new URLSearchParams(first.split('?')[1]).get('run')!;

@@ -21,7 +21,7 @@ async function create(request: APIRequestContext, headers: string[]) {
 test('named and numbered vectors, manual selection, approval and concrete exports', async ({ page, request }) => {
   const item = await create(request, ['Primary Specialty', 'Secondary Specialty', 'Addl Specialty', 'Language 1', 'Language 2', 'Language42']);
   await page.goto(item.route);
-  await expect(page.getByRole('heading', { name: 'Manual Mapping', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Map Columns', exact: true })).toBeVisible();
   await expect(page.getByText(/Mapping run (queued|running):/)).toBeHidden();
   for (const [letter, name] of [['A', 'Specialty_1'], ['B', 'Specialty_2'], ['C', 'Specialty_3'], ['D', 'Provider_language_1'], ['E', 'Provider_language_2'], ['F', 'Provider_language_42']]) {
     await expect(page.getByRole('combobox', { name: `LOB ${letter}`, exact: true }).locator('option:checked')).toHaveText(name);
@@ -42,7 +42,7 @@ test('named and numbered vectors, manual selection, approval and concrete export
   const exported = await (await request.get(link!)).json();
   expect(exported.decisions.map((d: { lob_target_name: string }) => d.lob_target_name)).toEqual(['Specialty_1', 'Specialty_2', 'Specialty_3', 'Provider_language_1', 'Provider_language_2', 'Provider_language_42']);
   await page.goto('/#canonical');
-  await expect(page.getByRole('heading', { name: 'Canonical Columns', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Standard Columns', exact: true })).toBeVisible();
   await expect(page.getByText('Vector · Specialty_*', { exact: true })).toBeVisible();
   await expect(page.getByText('Vector · Provider_language_*', { exact: true })).toBeVisible();
 });

@@ -175,13 +175,18 @@ def test_jev_transport_sends_one_request_with_stable_idempotency_and_independent
 
     def transport(request):
         seen.append(request)
+        assert request.url == httpx.URL("https://api.typesafe.ai/v1/systemone")
+        assert request.headers["Authorization"] == "Bearer synthetic-only"
         body = json.loads(request.content)
         assert len(body["questions"]) == 2
         return httpx.Response(
             200,
             json={
                 "model": "jev-test",
-                "answers": {f"h{i}": answer(item) for i, item in enumerate(rows)},
+                "answers": {
+                    f"h{i}": {**answer(item), "confidence": 0.96} for i, item in enumerate(rows)
+                },
+                "usage": {"input_tokens": 100, "output_tokens": 12},
             },
         )
 
@@ -191,7 +196,9 @@ def test_jev_transport_sends_one_request_with_stable_idempotency_and_independent
     )
     result = invoke_jev_batch(payload, rows, config(), "stable-id")
     assert len(seen) == 1 and seen[0].headers["Idempotency-Key"] == "stable-id"
-    assert normalize_jev_batch(result, rows)["source-1"]["canonical_id"] == "canonical-1"
+    decision = normalize_jev_batch(result, rows)["source-1"]
+    assert decision["canonical_id"] == "canonical-1"
+    assert decision["confidence"] == 0.96 and decision["input_tokens"] == 100
 
 
 def test_batch_schema_has_separate_candidate_enums_and_bounded_context():

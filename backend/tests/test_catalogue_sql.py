@@ -1,6 +1,7 @@
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from uuid import uuid4
 
 import pyodbc
@@ -290,6 +291,164 @@ def test_imports_all_or_nothing_upsert_exports_and_failed_snapshot(api, monkeypa
     assert version(api)["version_number"] == start + 2
     monkeypatch.setattr(db, "create_version", original)
     check(api.post("/api/canonical-columns/" + b + "/deactivate"))
+
+
+def test_import_links_new_output_target_and_rolls_back_on_failure(api):
+    schemas = check(api.get("/api/output-schemas"))
+    if not schemas:
+        pytest.skip("Requires a configured output format.")
+    schema = max(schemas, key=lambda item: item["version"])
+    suffix = uuid4().hex
+    identifier = "test.catalogue." + suffix
+    target = identifier + ".target"
+    start = version(api)["version_number"]
+
+    def upload(default):
+        payload = {
+            "canonical_columns": [new_column(identifier, default_lob_target_id=default)],
+            "lob_targets": [
+                {
+                    "lob_target_id": target,
+                    "lob_target_name": f"ExampleDirectoryCode_{suffix}",
+                    "lob": schema["source_lob"],
+                }
+            ],
+        }
+        return api.post(
+            "/api/catalogue/import",
+            params={"format": "json", "output_schema_id": schema["output_schema_id"]},
+            files={"file": ("catalogue.json", json.dumps(payload).encode())},
+        )
+
+    assert upload("missing.target").status_code == 422
+    assert api.get("/api/lob-targets/" + target).status_code == 404
+    assert api.get("/api/canonical-columns/" + identifier).status_code == 404
+    assert version(api)["version_number"] == start
+
+    imported = check(upload(target))
+    assert imported["version"]["version_number"] == start + 1
+    assert imported["records"][0]["valid_lob_target_ids"] == [target]
+    assert imported["records"][0]["default_lob_target_id"] == target
+    assert imported["lob_targets"][0]["output_schema_id"] == schema["output_schema_id"]
+    assert check(upload(target))["version"]["version_number"] == start + 1
+
+
+def test_create_standard_column_with_new_target_is_atomic(api):
+    schemas = check(api.get("/api/output-schemas"))
+    if not schemas:
+        pytest.skip("Requires a configured output format.")
+    schema = max(schemas, key=lambda item: item["version"])
+    suffix = uuid4().hex
+    identifier = f"test.paired.{suffix}"
+    target = f"{identifier}.target"
+    start = version(api)["version_number"]
+    lob = {
+        "lob_target_id": target,
+        "lob_target_name": f"TestOutput_{suffix}",
+        "lob": schema["source_lob"],
+    }
+
+    def create(canonical_id, target_input):
+        return api.post(
+            "/api/canonical-columns",
+            params={"output_schema_id": schema["output_schema_id"]},
+            json=new_column(canonical_id, lob_target=target_input),
+        )
+
+    result = check(create(identifier, lob), 201)
+    assert result["version"]["version_number"] == start + 1
+    assert result["records"][0]["default_lob_target_id"] == target
+    assert result["records"][0]["valid_lob_target_ids"] == [target]
+    assert result["lob_targets"][0]["output_schema_id"] == schema["output_schema_id"]
+
+    replacement = {**lob, "lob_target_id": f"{identifier}.other"}
+    assert create(f"{identifier}.other", replacement).status_code == 409
+    assert (
+        create(f"{identifier}.other", {**lob, "lob_target_name": "ShouldNotOverwrite"}).status_code
+        == 409
+    )
+    assert (
+        create(identifier, {**replacement, "lob_target_name": f"OtherOutput_{suffix}"}).status_code
+        == 409
+    )
+    assert api.get(f"/api/lob-targets/{identifier}.other").status_code == 404
+    assert check(api.get(f"/api/lob-targets/{target}"))["lob_target_name"] == lob["lob_target_name"]
+    assert version(api)["version_number"] == start + 1
+
+
+def test_import_medicare_enrollment_catalogue_into_medicare_scope(api):
+    payload = json.loads(
+        (Path(__file__).parent / "fixtures" / "medicare-enrollment-catalogue.json").read_bytes()
+    )
+    suffix = uuid4().hex[:12]
+    for canonical in payload["canonical_columns"]:
+        canonical["canonical_id"] += "." + suffix
+        canonical["default_lob_target_id"] += "." + suffix
+        canonical["valid_lob_target_ids"] = [canonical["default_lob_target_id"]]
+    for target in payload["lob_targets"]:
+        target["lob_target_id"] += "." + suffix
+
+    schema_id = "MEDICARE_ENROLLMENT_TEST_" + suffix
+    with open_connection(load_settings()) as connection:
+        db.lock_catalogue(connection)
+        active_ids = [
+            row[0]
+            for row in connection.execute(
+                "SELECT output_schema_id FROM agent_mapper.output_schemas WHERE active=1"
+            ).fetchall()
+        ]
+        connection.execute("UPDATE agent_mapper.output_schemas SET active=0 WHERE active=1")
+        connection.execute(
+            "INSERT INTO agent_mapper.output_schemas "
+            "(output_schema_id,source_lob,schema_name,version,active) VALUES (?,?,?,1,1)",
+            schema_id,
+            "MEDICARE",
+            "Medicare Enrollment test " + suffix,
+        )
+        connection.commit()
+
+    try:
+        start = version(api)["version_number"]
+
+        def upload():
+            return api.post(
+                "/api/catalogue/import",
+                params={"format": "json", "output_schema_id": schema_id},
+                files={
+                    "file": ("medicare-enrollment-catalogue.json", json.dumps(payload).encode())
+                },
+            )
+
+        result = check(upload())
+        assert result["version"]["version_number"] == start + 1
+        assert check(upload())["version"]["version_number"] == start + 1
+
+        columns = check(api.get("/api/canonical-columns", params={"output_schema_id": schema_id}))
+        targets = check(api.get("/api/lob-targets", params={"output_schema_id": schema_id}))
+        target_names = {target["lob_target_id"]: target["lob_target_name"] for target in targets}
+        assert len(columns) == len(targets) == 2
+        assert {
+            column["canonical_name"]: target_names[column["default_lob_target_id"]]
+            for column in columns
+        } == {
+            "MEDICARE_PTAN": "PTAN",
+            "MEDICARE_PECOS_PAC_ID": "PECOS_ASCT_CNTL_ID",
+        }
+        assert all(column["domain"] == "Medicare Enrollment" for column in columns)
+        assert all(target["lob"] == "MEDICARE" for target in targets)
+    finally:
+        with open_connection(load_settings()) as connection:
+            db.lock_catalogue(connection)
+            connection.execute(
+                "UPDATE agent_mapper.output_schemas SET active=0 WHERE output_schema_id=?",
+                schema_id,
+            )
+            for active_id in active_ids:
+                connection.execute(
+                    "UPDATE agent_mapper.output_schemas SET active=1 WHERE output_schema_id=?",
+                    active_id,
+                )
+            connection.commit()
 
 
 def test_mapping_version_history_names_and_inactive_references(api):

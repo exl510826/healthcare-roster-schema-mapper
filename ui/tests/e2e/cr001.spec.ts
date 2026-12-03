@@ -42,14 +42,15 @@ test('dashboard → detection → persisted extraction → full mapping → save
   await page.screenshot({ path: info.outputPath('01-pending-dashboard.png'), fullPage: false });
   await card.getByRole('link', { name: 'Header Detection', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Row preview' })).toBeVisible();
-  await expect(page.getByLabel('Worksheet')).toHaveValue(/.+/);
-  await page.getByRole('button', { name: 'Use suggested row' }).click();
+  await expect(page.getByLabel('Header row (starts at 1)')).toHaveValue('1');
   await page.screenshot({ path: info.outputPath('02-header-detection.png'), fullPage: true });
   await page.getByRole('button', { name: 'Extract Headers', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Manual Mapping', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Back to Mapping Workspace', exact: true }).click();
   await expect(card.getByRole('status')).toContainText('Header Extracted');
+  const savedHeadersUrl = page.url();
   await page.reload();
+  await page.goto(savedHeadersUrl);
   await expect(card.getByRole('link', { name: 'Manual Mapping', exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath('03-extracted-dashboard.png'), fullPage: false });
   await card.getByRole('link', { name: 'Manual Mapping', exact: true }).click();
@@ -106,7 +107,9 @@ test('navigation is read-only and stale deep links cannot bypass backend guards'
   const after = await (await request.get('/api/cr001/evidence')).json();
   expect(after).toEqual(before);
   await extract(request, root, 1);
-  await page.reload(); await expect(page.getByRole('alert')).toContainText('Extraction changed');
+  const staleMappingUrl = page.url();
+  await page.reload(); await page.goto(staleMappingUrl);
+  await expect(page.getByRole('alert')).toContainText('Extraction changed');
   for (const suffix of ['/mapping', '/mapping/export']) expect((await request.get(root + suffix + '?expected_revision=1')).status()).toBe(409);
   for (const suffix of ['/memory/resolve', '/semantic/retrieve']) expect((await request.post(root + suffix + '?expected_revision=1')).status()).toBe(409);
 });
@@ -131,7 +134,6 @@ test('recoverable extraction error supports retry; changed proposed row blocks m
   const { file, root } = await create(request);
   await page.goto(`/#workspace?view=headers&file=${file.source_file_id}`);
   await expect(page.getByRole('region', { name: 'Row preview' })).toBeVisible();
-  await page.getByRole('button', { name: 'Use suggested row', exact: true }).click();
   await page.route('**/extract', route => route.abort('connectionfailed'));
   await page.getByRole('button', { name: 'Extract Headers', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Extraction Failed — Retry');
@@ -142,21 +144,23 @@ test('recoverable extraction error supports retry; changed proposed row blocks m
   await expect(page.getByRole('link', { name: 'Manual Mapping', exact: true })).toBeVisible();
   await page.getByLabel('Header row (starts at 1)').fill('2');
   await expect(page.getByRole('button', { name: 'Manual Mapping', exact: true })).toBeDisabled();
-  await page.reload(); await expect(page.getByLabel('Header row (starts at 1)')).toHaveValue('2');
+  const headerEditorUrl = page.url();
+  await page.reload(); await page.goto(headerEditorUrl);
+  await expect(page.getByLabel('Header row (starts at 1)')).toHaveValue('2');
   expect((await request.get(root + '/mapping?expected_header_row=1')).status()).toBe(409);
 });
 
 test('multi-sheet extraction and re-extraction keep history but invalidate old editing context', async ({ page, request }) => {
   const upload = await request.post('/api/files', { multipart: { output_schema_id: schema, file: { name: `multi-${randomUUID()}.xlsx`, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: await (await import('node:fs/promises')).readFile(path.resolve('../backend/tests/fixtures/multiple_sheets.xlsx')) } } });
   const file = await upload.json(); expect(upload.status()).toBe(201);
-  await page.goto(`/#workspace?view=headers&file=${file.source_file_id}`);
-  await expect(page.getByLabel('Worksheet')).toBeEnabled();
-  await page.getByLabel('Worksheet').selectOption({ label: 'Roster' });
+  const sheetId = (name: string) => file.sheets.find((sheet: { sheet_name: string }) => sheet.sheet_name === name).source_sheet_id;
+  await page.goto(`/#headers?view=headers&file=${file.source_file_id}&sheet=${sheetId('Roster')}`);
   await expect(page.getByText('Suggested header: row 4.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Use suggested row', exact: true }).click();
   await page.getByRole('button', { name: 'Extract Headers', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Manual Mapping', exact: true })).toBeVisible();
-  await page.getByLabel('Worksheet').selectOption({ label: 'Overview' });
+  page.once('dialog', dialog => dialog.accept());
+  await page.goto(`/#headers?view=headers&file=${file.source_file_id}&sheet=${sheetId('Overview')}`);
+  await expect(page.getByRole('heading', { name: 'Row preview · Overview' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Manual Mapping', exact: true })).toBeDisabled();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
@@ -195,7 +199,6 @@ test('lost extraction response reconciles committed state; rapid clicks do not d
   const { file } = await create(request);
   await page.goto(`/#workspace?view=headers&file=${file.source_file_id}`);
   await expect(page.getByRole('region', { name: 'Row preview' })).toBeVisible();
-  await page.getByRole('button', { name: 'Use suggested row', exact: true }).click();
   let requests = 0;
   await page.route('**/extract', async route => {
     requests++; await route.fetch(); await route.abort('connectionfailed');
@@ -226,7 +229,9 @@ test('keyboard navigation, duplicate names, output filtering and context return 
   await page.getByRole('link', { name: 'Back to Mapping Workspace', exact: true }).click();
   await page.getByLabel('LOB Output').selectOption('');
   await expect(a).toBeHidden();
-  await page.reload(); await expect(page.getByLabel('LOB Output')).toHaveValue('');
+  const workspaceUrl = page.url();
+  await page.reload(); await page.goto(workspaceUrl);
+  await expect(page.getByLabel('LOB Output')).toHaveValue('');
   expect(await (await request.get('/api/cr001/evidence')).json()).toEqual(evidence);
 });
 

@@ -34,7 +34,7 @@ def create_app(
     if connection_factory is None:
         configuration = settings if settings is not None else load_settings()
         connection_factory = partial(open_connection, configuration)
-    app = FastAPI(title="Agent-Mapper", version="0.1.0")
+    app = FastAPI(title="Mapper Agent", version="0.1.0")
     app.include_router(create_router(connection_factory))
     app.include_router(create_catalogue_router(connection_factory))
     app.include_router(create_history_router(connection_factory))

@@ -49,7 +49,7 @@ BM25 reads scoped definitions/aliases; cosine reads matching vectors. RRF combin
 | Header or mapping export | `GET .../headers-export` or `/sheet-runs/{run}/export` | The chosen saved snapshot | Adds an `export_generated` audit event; does not change the approved answer. |
 | Catalogue save/import | Catalogue APIs | Definitions/targets/current version | Catalogue tables, `catalogue_versions`, `audit_events`. |
 | Settings: Rebuild Index | `POST /api/semantic/rebuild` | Current catalogue and local model | `semantic_index_versions`, `canonical_embeddings`. |
-| Settings: approve discovery | Tier 3 review API | Pending discovery, scope, active definitions | `tier3_mapping_staging`, `tier3_mapping_registry`, `audit_events`. |
+| Approve a discovery in Tier 3 Review | Tier 3 review API | Pending discovery, scope, active definitions | `tier3_mapping_staging`, `tier3_mapping_registry`, `audit_events`. |
 
 The exact current sheet prefix is `/api/files/{file}/sheets/{sheet}`. Curly-braced values are real IDs supplied by the app.
 
@@ -303,7 +303,7 @@ Captures begin with migration 014 and the updated worker. Older prompts are not 
 | Main fields | `tier3_staging_id`, `normalized_header`, `review_status`, `output_schema_id`, `occurrence_count`, `provenance_json` |
 | Connected to | Optional source header/decision/index references; canonical, target and output-schema FKs. |
 | Who writes it? | Clear model discoveries may create/update pending entries before sheet approval; Settings can stage and review entries. |
-| Where do I see its effect? | Settings → staging entries. Pending/rejected entries do not answer runtime Tier 3 lookups. |
+| Where do I see its effect? | Tier 3 Review → Staging entries. Active approvals are available for Tier 3 lookups. |
 
 **Example:** national prov identifier → PROVIDER_NPI is pending. Repeated identical pending discoveries can increase occurrence_count.
 

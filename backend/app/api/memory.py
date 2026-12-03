@@ -1,13 +1,24 @@
+import csv
+import io
 from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Query
+from fastapi.responses import Response
 
 from app.db.memory import resolve_sheet
-from app.db.tier3 import create_staging, list_entries, review_staging, set_registry_active
+from app.db.tier3 import (
+    create_staging,
+    list_entries,
+    return_to_staging,
+    review_staging,
+    set_registry_active,
+    staging_export_rows,
+)
 from app.memory.config import load_overlap_threshold
 from app.services.extraction_state import extraction_guard
+from app.services.mapping_export import csv_safe
 
 
 def create_memory_router(connection_factory):
@@ -49,6 +60,23 @@ def create_memory_router(connection_factory):
         with connection_factory() as connection:
             return list_entries(connection, kind, filters, page, page_size)
 
+    @router.get("/tier3/staging/export")
+    def export_staging():
+        stream = io.StringIO(newline="")
+        writer = csv.writer(stream, quoting=csv.QUOTE_ALL)
+        with connection_factory() as connection:
+            cursor = staging_export_rows(connection)
+            writer.writerow(column[0] for column in cursor.description)
+            writer.writerows([csv_safe(value) for value in row] for row in cursor)
+        return Response(
+            stream.getvalue().encode("utf-8-sig"),
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": 'attachment; filename="tier3-staging.csv"',
+                "Cache-Control": "no-store",
+            },
+        )
+
     @router.post("/tier3/staging", status_code=201)
     def stage(payload: Annotated[dict, Body()]):
         with connection_factory() as connection:
@@ -60,8 +88,10 @@ def create_memory_router(connection_factory):
             return review_staging(connection, str(identifier), action)
 
     @router.post("/tier3/registry/{identifier}/{action}")
-    def activate(identifier: UUID, action: Literal["activate", "deactivate"]):
+    def activate(identifier: UUID, action: Literal["activate", "deactivate", "return-to-staging"]):
         with connection_factory() as connection:
+            if action == "return-to-staging":
+                return return_to_staging(connection, str(identifier))
             return set_registry_active(connection, str(identifier), action == "activate")
 
     return router

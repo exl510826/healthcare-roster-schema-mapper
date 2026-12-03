@@ -45,7 +45,9 @@ test('manual mapping saves, reviews, protects unsaved edits and exports persiste
   await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname.endsWith(`${scope}/mapping`) && response.request().method() === 'PUT'), mapping.getByRole('button', { name: 'Save mappings', exact: true }).click()]);
   await expect(row('B').getByText('Rejected', { exact: true })).toBeVisible();
   await expect(mapping.getByRole('button', { name: 'Save mappings', exact: true })).toBeDisabled();
+  const mappingUrl = page.url();
   await page.reload();
+  await page.goto(mappingUrl);
   await expect(row('A').getByText('Approved', { exact: true })).toBeVisible();
   await expect(row('B').getByText('Rejected', { exact: true })).toBeVisible();
   await expect(row('D').getByText('No Mapping', { exact: true })).toBeVisible();

@@ -30,7 +30,7 @@ def seed_vector_catalogue(connection):
     lock_catalogue(connection)
     connection.execute(
         "INSERT INTO agent_mapper.output_schemas "
-        "(output_schema_id,source_lob,schema_name,version,is_demo) VALUES (?,?,?,2,0)",
+        "(output_schema_id,source_lob,schema_name,version,is_demo,active) VALUES (?,?,?,2,0,0)",
         SCHEMA_ID,
         "MEDICAID",
         "Medicaid Provider Demographics V2 — repeating fields",

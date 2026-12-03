@@ -25,7 +25,7 @@ const events: AuditEvent[] = [
 ];
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(api.getHistory).mockResolvedValue({ items: [record], total: 60, page: 1, page_size: 50, audit_boundary: 'Phase 5 onward' });
+  vi.mocked(api.getHistory).mockResolvedValue({ items: [record], total: 60, status_counts: { approved: 49, draft: 11 }, page: 1, page_size: 50, audit_boundary: 'Phase 5 onward' });
   vi.mocked(api.getHistoryDetail).mockResolvedValue(record);
   vi.mocked(api.getHistoryEvents).mockResolvedValue({ items: events, total: 2, page: 1, page_size: 50 });
   vi.mocked(api.downloadHistory).mockResolvedValue();
@@ -47,7 +47,10 @@ it('sends all filters to the backend and resets pagination', async () => {
   await mount();
   const user = userEvent.setup();
   for (const [name, text] of [['Raw header search', 'Name'], ['Filename filter', 'synthetic'], ['Sheet filter', 'Roster'], ['Canonical ID filter', 'member'], ['LOB target ID filter', 'lob']]) await user.type(screen.getByLabelText(name), text);
-  await user.selectOptions(screen.getByLabelText('Status filter'), 'approved');
+  const approved = within(screen.getByRole('group', { name: 'Decision history filters' })).getByRole('button', { name: 'Approved' });
+  expect(approved).toHaveAccessibleDescription('49');
+  await user.click(approved);
+  expect(screen.getByLabelText('Status filter')).toHaveValue('approved');
   await user.selectOptions(screen.getByLabelText('Catalogue version filter'), 'catalogue-8');
   const { fireEvent } = await import('@testing-library/react');
   fireEvent.change(screen.getByLabelText('Updated from'), { target: { value: '2026-10-01' } });
@@ -72,7 +75,7 @@ it('shows current decision, baseline boundary, grouped operations and field-leve
   expect(within(details).getByText(/Grouped operation/)).toHaveTextContent('2 submitted mappings');
   expect(within(details).getByText('bulk-operation')).toBeVisible();
   expect(within(details).getByText('Mapping Approved')).toBeVisible();
-  expect(within(details).getByRole('link', { name: 'Open current roster in workspace' })).toHaveAttribute('href', '#header-history?view=headers&file=file-1&sheet=sheet-1');
+  expect(within(details).getByRole('link', { name: 'Open current roster in workspace' })).toHaveAttribute('href', '#headers?view=headers&file=file-1&sheet=sheet-1');
   expect(within(details).queryByRole('button', { name: /restore|rollback|undo/i })).not.toBeInTheDocument();
   expect(within(details).getAllByText('draft').length).toBeGreaterThan(0);
   expect(within(details).getByText('approved')).toBeVisible();

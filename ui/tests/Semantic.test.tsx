@@ -59,7 +59,8 @@ it('NO_VALID_MAPPING is separate, human-selected and drops semantic provenance',
   await mount(); await retrieve(); await userEvent.click(row('A').getByRole('button', { name: 'NO_VALID_MAPPING' }));
   expect(row('A').getByText('No Mapping', { exact: true })).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
-  expect(vi.mocked(saveMappings).mock.calls[0][2][0]).toEqual({ source_header_id: 'h0', standardized_col_id: null, lob_target_id: null, status: 'no_mapping', revision_number: 0 });
+  const { policy_version_id: _policy, ...decision } = vi.mocked(saveMappings).mock.calls[0][2][0];
+  expect(decision).toEqual({ source_header_id: 'h0', standardized_col_id: null, lob_target_id: null, status: 'no_mapping', revision_number: 0 });
 });
 
 it('manual override clears selected chip and semantic selection intent', async () => {
