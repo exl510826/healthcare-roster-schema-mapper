@@ -74,7 +74,7 @@ export default function App() {
         <div className="nav-label" id={`nav-${group.label}`}>{group.label}</div>
         <ul className="nav">{group.links.map(item => <li key={item.id}><a href={`#${item.id}`} className={`nav-link ${page === item.id ? 'active' : ''}`} aria-current={page === item.id ? 'page' : undefined}><span className="nav-icon" aria-hidden="true">{item.icon}</span>{item.name}</a></li>)}</ul>
       </div>)}</nav>
-      <div className="sidebar-footer"><div className="local-label">LOCAL DEVELOPMENT</div><DatabaseStatus /><div className="version-label">Phase 10 · Provider demographics</div></div>
+      <div className="sidebar-footer"><div className="local-label">LOCAL DEVELOPMENT</div><DatabaseStatus /><div className="version-label">EXL @ All Rights Reserved</div></div>
     </aside>
     <div className="main-shell"><header className="topbar"><span>{appName} <span className="breadcrumb-separator">/</span> <strong>{viewName}</strong></span><span className="environment-pill"><span className="status-dot online" />Local workspace</span></header>
       <main id="main-content" tabIndex={-1}>

@@ -18,6 +18,7 @@
     "test:e2e:headers": "playwright test --config playwright.header.config.ts"
   },
   "dependencies": {
+    "@fontsource/yantramanav": "5.3.0",
     "bootstrap": "^5.3.8",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
