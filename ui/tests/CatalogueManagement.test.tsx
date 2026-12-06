@@ -25,6 +25,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn((input: string, options?: RequestInit) => {
     const url = new URL(input, 'http://localhost');
     if (url.pathname.endsWith('/output-schemas')) return respond([]);
+    if (url.pathname.endsWith('/semantic/rebuild')) return respond({ status: 'ready' });
     if (options?.method && options.method !== 'GET') return respond({ version });
     if (url.pathname.endsWith('/catalogue/version')) return respond(version);
     if (url.pathname.endsWith('/catalogue/versions')) return respond([version]);
@@ -45,6 +46,7 @@ async function ready() {
 
 it('renders managed records and searches by ID, name and alias through SQL API parameters', async () => {
   await ready();
+  expect(screen.getByRole('columnheader', { name: 'standard_target' })).toBeVisible();
   expect(screen.queryByText(/Current catalogue|Snapshot SHA-256/)).not.toBeInTheDocument();
   for (const text of ['test.member', 'TEST_MEMBER', 'test member alias']) {
     await userEvent.clear(screen.getByLabelText('Search catalogue'));
@@ -70,13 +72,37 @@ it('sends domain, data type and applicability filters and keeps status cards in 
   expect(screen.getByRole('button', { name: 'Descending' })).toBeVisible();
 });
 
+it('shows editable-field examples without filling the new column or target', async () => {
+  const original = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation((url, options) => String(url).startsWith('/api/output-schemas')
+    ? respond([{ output_schema_id: 'MEDICAID_V2', schema_name: 'Provider Demographics', source_lob: 'MEDICAID', version: 2, active: true }])
+    : original(url, options));
+  await ready();
+  await userEvent.click(screen.getByRole('button', { name: 'Add Standard Column' }));
+  const form = within(screen.getByRole('form', { name: 'Standard column editor' }));
+  expect(form.getByPlaceholderText('medicaid.v2.provider_directory_reference')).toHaveValue('');
+  expect(form.getByPlaceholderText('DirectoryReference')).toHaveValue('');
+  expect(form.getByPlaceholderText('MEDICAID')).toHaveValue('');
+  await userEvent.selectOptions(form.getByLabelText('Field kind'), 'vector');
+  expect(form.getAllByPlaceholderText('DirectoryLanguage_*')).toHaveLength(2);
+  await userEvent.type(form.getByLabelText('Vector target template'), 'InterpretationLanguage_*');
+  expect(form.getByPlaceholderText('InterpretationLanguage_*')).toHaveValue('');
+  expect(form.getByLabelText('Synthetic example values (one per line)')).toHaveAttribute('placeholder', 'English\nSpanish');
+  await userEvent.selectOptions(form.getByLabelText('Data Type'), 'date');
+  expect(form.getByLabelText('Synthetic example values (one per line)')).toHaveAttribute('placeholder', '2026-01-15\n2026-02-01');
+  await userEvent.click(form.getByRole('button', { name: 'Add alias or abbreviation' }));
+  await userEvent.selectOptions(form.getByLabelText('Alias type 1'), 'abbreviation');
+  expect(form.getByPlaceholderText('Dir Lang')).toHaveValue('');
+  expect(vi.mocked(fetch).mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(0);
+});
+
 it('creates a canonical with metadata, aliases and a new LOB target entered from scratch', async () => {
   await ready();
   await userEvent.click(screen.getByRole('button', { name: 'Add Standard Column' }));
   const dialog = screen.getByRole('dialog', { name: 'Add Standard Column' });
-  const form = within(within(dialog).getByRole('form', { name: 'Canonical editor' }));
-  await userEvent.type(form.getByLabelText('Canonical ID'), 'test.new');
-  await userEvent.type(form.getByLabelText('Canonical Name'), 'NEW');
+  const form = within(within(dialog).getByRole('form', { name: 'Standard column editor' }));
+  await userEvent.type(form.getByLabelText('Standard Column ID'), 'test.new');
+  await userEvent.type(form.getByLabelText('standard_target'), 'NEW');
   await userEvent.type(form.getByLabelText('Domain'), 'Coverage');
   expect(form.getByLabelText('LOB Target ID')).toHaveValue('');
   expect(form.getByLabelText('LOB Target Name')).toHaveValue('');
@@ -94,13 +120,15 @@ it('creates a canonical with metadata, aliases and a new LOB target entered from
   await userEvent.click(form.getByRole('button', { name: 'Add alias or abbreviation' }));
   await userEvent.type(form.getByLabelText('Alias text 2'), 'ND');
   await userEvent.selectOptions(form.getByLabelText('Alias type 2'), 'abbreviation');
+  expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/semantic/rebuild')).toHaveLength(0);
   await userEvent.click(form.getByRole('button', { name: 'Save Standard Column' }));
   await screen.findByText('Standard column saved.');
+  expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/semantic/rebuild')).toHaveLength(1);
   expect(dialog).not.toBeInTheDocument();
   const call = vi.mocked(fetch).mock.calls.find(([, options]) => options?.method === 'POST');
   const body = JSON.parse(String(call?.[1]?.body));
   expect(body).toMatchObject({
-    canonical_id: 'test.new', data_type: 'date', negative_keywords: ['term', 'end'],
+    canonical_id: 'test.new', data_type: 'date', description: '', negative_keywords: ['term', 'end'],
     example_values: ['2000-01-01'], valid_lob_target_ids: [],
     lob_target: { lob_target_id: 'test.new.target', lob_target_name: 'CoverageDate', lob: 'Test', active: true },
   });
@@ -112,8 +140,8 @@ it('keeps IDs immutable, edits metadata and soft-deactivates/reactivates aliases
   records[0].alias_records[0] = { ...records[0].alias_records[0], alias_id: 'server-owned' } as typeof records[0]['alias_records'][number];
   await ready();
   await userEvent.click(screen.getByRole('button', { name: 'Edit test.member' }));
-  const form = within(screen.getByRole('form', { name: 'Canonical editor' }));
-  expect(form.getByLabelText('Canonical ID')).toHaveAttribute('readonly');
+  const form = within(screen.getByRole('form', { name: 'Standard column editor' }));
+  expect(form.getByLabelText('Standard Column ID')).toHaveAttribute('readonly');
   expect(form.getByText('Default LOB Target')).toBeVisible();
   await userEvent.click(form.getByLabelText('Alias active 1'));
   await userEvent.click(form.getByLabelText('Alias active 2'));
@@ -133,15 +161,16 @@ it('keeps the standard column dialog and entered values when a save is rejected'
     ? respond({ detail: 'This ID already exists.' }, 409) : original(url, options));
   await userEvent.click(screen.getByRole('button', { name: 'Add Standard Column' }));
   const dialog = within(screen.getByRole('dialog', { name: 'Add Standard Column' }));
-  await userEvent.type(dialog.getByLabelText('Canonical ID'), 'test.member');
-  await userEvent.type(dialog.getByLabelText('Canonical Name'), 'TEST_MEMBER');
+  await userEvent.type(dialog.getByLabelText('Standard Column ID'), 'test.member');
+  await userEvent.type(dialog.getByLabelText('standard_target'), 'TEST_MEMBER');
   await userEvent.type(dialog.getByLabelText('Domain'), 'Member');
   await userEvent.type(dialog.getByLabelText('LOB Target ID'), 'test.new.target');
   await userEvent.type(dialog.getByLabelText('LOB Target Name'), 'Member');
   await userEvent.type(dialog.getByLabelText('LOB', { exact: true }), 'Test');
   await userEvent.click(dialog.getByRole('button', { name: 'Save Standard Column' }));
   expect(await dialog.findByRole('alert')).toHaveTextContent('This ID already exists.');
-  expect(dialog.getByLabelText('Canonical ID')).toHaveValue('test.member');
+  expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/semantic/rebuild')).toHaveLength(0);
+  expect(dialog.getByLabelText('Standard Column ID')).toHaveValue('test.member');
   expect(dialog.getByLabelText('LOB Target ID')).toHaveValue('test.new.target');
   await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -150,7 +179,7 @@ it('keeps the standard column dialog and entered values when a save is rejected'
 it('supports canonical activation controls', async () => {
   await ready();
   await userEvent.click(screen.getByRole('button', { name: 'Deactivate test.member' }));
-  await screen.findByText('Canonical activation updated.');
+  await screen.findByText('Standard column activation updated.');
   expect(vi.mocked(fetch).mock.calls.some(([url, options]) => String(url).endsWith('test.member/deactivate') && options?.method === 'POST')).toBe(true);
   records[0].active = false;
   await userEvent.type(screen.getByLabelText('Search catalogue'), 'test');
@@ -200,7 +229,7 @@ it('shows row-level import validation and succeeds on retry', async () => {
   await ready();
   const importer = screen.getByRole('region', { name: 'Catalogue import' });
   const output = screen.getByRole('region', { name: 'Output format' });
-  const catalogue = screen.getByRole('region', { name: 'Canonical catalogue' });
+  const catalogue = screen.getByRole('region', { name: 'Standard column catalogue' });
   expect(catalogue.compareDocumentPosition(importer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(importer.compareDocumentPosition(output) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const original = vi.mocked(fetch).getMockImplementation()!;

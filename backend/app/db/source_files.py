@@ -2,19 +2,43 @@ def row_dict(cursor, row) -> dict:
     return dict(zip([column[0] for column in cursor.description], row, strict=True))
 
 
+SOURCE_HEADER_STATS = """OUTER APPLY (
+    SELECT COUNT(*) AS header_count,MIN(extraction_revision) AS min_header_revision,
+        MAX(extraction_revision) AS max_header_revision,
+        SUM(CASE WHEN LEN(LTRIM(RTRIM(raw_header)))>0 THEN 1 ELSE 0 END) AS named_header_count
+    FROM agent_mapper.source_headers WHERE source_sheet_id=s.source_sheet_id AND active=1
+) h"""
+
+ROSTER_ID_FILTER = """(?='' OR CASE WHEN ?=1
+    THEN CASE WHEN LOWER(f.roster_id)=LOWER(?) THEN 1 ELSE 0 END
+    ELSE CHARINDEX(LOWER(?),LOWER(f.roster_id)) END > 0)"""
+
+
 def list_source_files(
-    connection, output_schema_id=None, offset=0, limit=50, *, include_sheets=False
+    connection,
+    output_schema_id=None,
+    offset=0,
+    limit=50,
+    *,
+    include_sheets=False,
+    roster_id="",
+    roster_id_exact=False,
 ) -> list[dict]:
     cursor = connection.execute(
-        """
+        f"""
         SELECT source_file_id, original_filename, file_type, status, created_at,
-            output_schema_id,lob AS source_lob
-        FROM agent_mapper.source_files WHERE archived=0
+            output_schema_id,lob AS source_lob,roster_id
+        FROM agent_mapper.source_files f WHERE archived=0
         AND (? IS NULL OR COALESCE(output_schema_id,'')=?)
+        AND {ROSTER_ID_FILTER}
         ORDER BY created_at DESC, source_file_id OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
     """,
         output_schema_id,
         output_schema_id,
+        roster_id,
+        int(roster_id_exact),
+        roster_id,
+        roster_id,
         offset,
         limit,
     )
@@ -42,12 +66,8 @@ def extraction_sheets(connection, identifiers):
     placeholders = ",".join("?" for _ in identifiers)
     cursor = connection.execute(
         "SELECT s.*,h.header_count,h.min_header_revision,h.max_header_revision,"
-        "h.named_header_count FROM agent_mapper.source_sheets s OUTER APPLY "
-        "(SELECT COUNT(*) AS header_count,MIN(extraction_revision) AS min_header_revision,"
-        "MAX(extraction_revision) AS max_header_revision,"
-        "SUM(CASE WHEN LEN(LTRIM(RTRIM(raw_header)))>0 THEN 1 ELSE 0 END) "
-        "AS named_header_count FROM agent_mapper.source_headers "
-        "WHERE source_sheet_id=s.source_sheet_id AND active=1) h "
+        "h.named_header_count FROM agent_mapper.source_sheets s "
+        f"{SOURCE_HEADER_STATS} "
         f"WHERE s.source_file_id IN ({placeholders}) ORDER BY s.sheet_index",
         *identifiers,
     )
@@ -89,6 +109,7 @@ def get_source_file(connection, file_id: str) -> dict | None:
 
 def insert_source_file(connection, metadata: dict) -> dict:
     from app.memory.filename_context import parse_source_filename
+    from app.output_schema.catalogue import USABLE_OUTPUT_FORMAT
 
     try:
         connection.execute("SET XACT_ABORT ON;")
@@ -120,12 +141,14 @@ def insert_source_file(connection, metadata: dict) -> dict:
         schema_id = metadata.get("output_schema_id")
         if schema_id:
             schema = connection.execute(
-                "SELECT source_lob,output_schema_id FROM agent_mapper.output_schemas "
-                "WHERE output_schema_id=? AND active=1",
+                "SELECT source_lob,output_schema_id FROM agent_mapper.output_schemas s "
+                f"WHERE output_schema_id=? AND active=1 AND {USABLE_OUTPUT_FORMAT}",
                 schema_id,
             ).fetchone()
             if not schema:
-                raise ValueError("Choose an active output schema.")
+                raise ValueError(
+                    "Choose an active output format with at least one standard column."
+                )
             if context.get("lob") and context["lob"] != schema[0]:
                 raise ValueError(
                     "The source filename LOB conflicts with the selected output schema."

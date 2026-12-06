@@ -24,10 +24,10 @@ test('history timelines, individual reviews, exports and preserved extraction wo
     await expect(mapping.getByRole('button', { name: 'Save mappings', exact: true })).toBeDisabled();
   };
   for (const letter of ['A', 'B', 'C']) {
-    await row(letter).getByLabel(`Canonical ${letter}`, { exact: true }).selectOption('synthetic.member_id');
+    await row(letter).getByLabel(`Standard column ${letter}`, { exact: true }).selectOption('synthetic.member_id');
     await row(letter).getByLabel(`LOB ${letter}`, { exact: true }).selectOption('synthetic.demographics');
   }
-  await row('D').getByLabel('Canonical D', { exact: true }).selectOption('NO_VALID_MAPPING');
+  await row('D').getByLabel('Standard column D', { exact: true }).selectOption('NO_VALID_MAPPING');
   await save();
   await row('A').getByRole('button', { name: 'Approve A', exact: true }).click(); await save();
   for (const letter of ['B', 'C']) { await expect(row(letter).getByLabel(`Select mapping ${letter}`, { exact: true })).toBeDisabled(); await row(letter).getByRole('button', { name: `Approve ${letter}`, exact: true }).click(); await save(); }
@@ -56,7 +56,7 @@ test('history timelines, individual reviews, exports and preserved extraction wo
 
   await page.goto(`/#workspace?file=${file.source_file_id}`);
   await page.getByRole('link', { name: 'Manual Mapping', exact: true }).click();
-  await row('A').getByLabel('Canonical A', { exact: true }).selectOption('synthetic.member_first_name');
+  await row('A').getByLabel('Standard column A', { exact: true }).selectOption('synthetic.member_first_name');
   await save();
   const reopened = (await (await request.get(`${scope}/mapping`)).json()).decisions[0];
   expect(reopened.status).toBe('draft'); expect(reopened.revision_number).toBe(3); expect(reopened.reviewed_at).toBeNull();
@@ -109,23 +109,23 @@ test('two browser editors reject stale writes and preserve local edits until rel
   for (const editor of [page, other]) {
     await editor.goto(`/#workspace?file=${file.source_file_id}`);
     await editor.getByRole('link', { name: 'Manual Mapping', exact: true }).click();
-    await expect(editor.getByLabel('Canonical A', { exact: true })).toHaveValue('synthetic.member_id');
+    await expect(editor.getByLabel('Standard column A', { exact: true })).toHaveValue('synthetic.member_id');
   }
-  await page.getByLabel('Canonical A', { exact: true }).selectOption('synthetic.member_first_name');
+  await page.getByLabel('Standard column A', { exact: true }).selectOption('synthetic.member_first_name');
   const winner = page.waitForResponse(response => new URL(response.url()).pathname.endsWith(`${scope}/mapping`) && response.request().method() === 'PUT');
   await page.getByRole('button', { name: 'Save mappings', exact: true }).click(); expect((await winner).status()).toBe(200);
-  await other.getByLabel('Canonical A', { exact: true }).selectOption('synthetic.member_last_name');
+  await other.getByLabel('Standard column A', { exact: true }).selectOption('synthetic.member_last_name');
   const stale = other.waitForResponse(response => new URL(response.url()).pathname.endsWith(`${scope}/mapping`) && response.request().method() === 'PUT');
   await other.getByRole('button', { name: 'Save mappings', exact: true }).click(); expect((await stale).status()).toBe(409);
   await expect(other.getByRole('button', { name: 'Reload saved mappings', exact: true })).toBeVisible();
-  await expect(other.getByLabel('Canonical A', { exact: true })).toHaveValue('synthetic.member_last_name');
+  await expect(other.getByLabel('Standard column A', { exact: true })).toHaveValue('synthetic.member_last_name');
   await other.getByRole('region', { name: 'Manual mapping workspace', exact: true }).screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-5/revision-conflict.png') });
   other.once('dialog', dialog => dialog.dismiss());
   await other.getByRole('button', { name: 'Reload saved mappings', exact: true }).click();
-  await expect(other.getByLabel('Canonical A', { exact: true })).toHaveValue('synthetic.member_last_name');
+  await expect(other.getByLabel('Standard column A', { exact: true })).toHaveValue('synthetic.member_last_name');
   other.once('dialog', dialog => dialog.accept());
   await other.getByRole('button', { name: 'Reload saved mappings', exact: true }).click();
-  await expect(other.getByLabel('Canonical A', { exact: true })).toHaveValue('synthetic.member_first_name');
+  await expect(other.getByLabel('Standard column A', { exact: true })).toHaveValue('synthetic.member_first_name');
   const persisted = (await (await request.get(`${scope}/mapping`)).json()).decisions[0];
   expect(persisted.revision_number).toBe(2);
   expect((await (await request.get(`/api/mapping-history/${persisted.mapping_decision_id}/events`)).json()).total).toBe(2);

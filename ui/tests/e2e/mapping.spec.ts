@@ -17,13 +17,13 @@ test('manual mapping saves, reviews, protects unsaved edits and exports persiste
   const row = (letter: string) => mapping.getByRole('row', { name: `Mapping column ${letter}`, exact: true });
   await expect(row('A')).toBeVisible();
   const choose = async (letter: string, canonical: string) => {
-    await row(letter).getByLabel(`Canonical ${letter}`, { exact: true }).selectOption(canonical);
+    await row(letter).getByLabel(`Standard column ${letter}`, { exact: true }).selectOption(canonical);
     await row(letter).getByLabel(`LOB ${letter}`, { exact: true }).selectOption('synthetic.demographics');
   };
   await choose('A', 'synthetic.member_first_name');
   await choose('B', 'synthetic.member_last_name');
   await choose('C', 'synthetic.member_id');
-  await row('D').getByLabel('Canonical D', { exact: true }).selectOption('NO_VALID_MAPPING');
+  await row('D').getByLabel('Standard column D', { exact: true }).selectOption('NO_VALID_MAPPING');
   await expect(row('D').getByLabel('LOB D', { exact: true })).toBeDisabled();
   await expect(row('B').getByText('Address', { exact: true })).toBeVisible();
   await expect(row('C').getByText('Address', { exact: true })).toBeVisible();
@@ -57,19 +57,19 @@ test('manual mapping saves, reviews, protects unsaved edits and exports persiste
   await mapping.screenshot({ path: testInfo.outputPath('manual-mapping.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 1440, height: 1000 });
 
-  await row('A').getByLabel('Canonical A', { exact: true }).selectOption('synthetic.member_last_name');
+  await row('A').getByLabel('Standard column A', { exact: true }).selectOption('synthetic.member_last_name');
   await expect(row('A').getByText('Draft', { exact: true })).toBeVisible();
   const cancelNext = () => page.once('dialog', dialog => dialog.dismiss());
   cancelNext();
-  await page.getByRole('link', { name: 'Canonical Columns', exact: true }).click();
-  await expect(row('A').getByLabel('Canonical A', { exact: true })).toHaveValue('synthetic.member_last_name');
+  await page.getByRole('link', { name: 'Standard Columns', exact: true }).click();
+  await expect(row('A').getByLabel('Standard column A', { exact: true })).toHaveValue('synthetic.member_last_name');
   cancelNext();
   await page.getByRole('link', { name: 'View Headers', exact: true }).click();
   await expect(row('A')).toBeVisible();
   await mapping.getByLabel('Search raw header').fill('Address');
   await expect(row('B')).toBeVisible();
   await mapping.getByLabel('Search raw header').clear();
-  await expect(row('A').getByLabel('Canonical A', { exact: true })).toHaveValue('synthetic.member_last_name');
+  await expect(row('A').getByLabel('Standard column A', { exact: true })).toHaveValue('synthetic.member_last_name');
   for (const format of ['csv', 'json'] as const) {
     const downloadPromise = page.waitForEvent('download');
     await mapping.getByRole('button', { name: `Export ${format.toUpperCase()}`, exact: true }).click();
@@ -97,7 +97,7 @@ test('manual mapping saves, reviews, protects unsaved edits and exports persiste
   });
   await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname.endsWith(`${scope}/mapping`) && response.request().method() === 'PUT'), mapping.getByRole('button', { name: 'Save mappings', exact: true }).click()]);
   await expect(mapping.getByRole('alert')).toContainText('Synthetic save failure');
-  await expect(row('A').getByLabel('Canonical A', { exact: true })).toHaveValue('synthetic.member_last_name');
+  await expect(row('A').getByLabel('Standard column A', { exact: true })).toHaveValue('synthetic.member_last_name');
   await expect(mapping.getByText('1 unsaved row(s)')).toBeVisible();
   await page.unroute(`**${scope}/mapping*`);
   await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname.endsWith(`${scope}/mapping`) && response.request().method() === 'PUT'), mapping.getByRole('button', { name: 'Save mappings', exact: true }).click()]);

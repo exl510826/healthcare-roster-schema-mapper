@@ -47,7 +47,7 @@ it('rejects incomplete, duplicate or wrong-header validation even when row count
 it('highlights unresolved decisions and errors, even when the list is filtered elsewhere',()=>{
  const result=approvalReadiness({...args,rows:[{...rows[0],status:'needs_review',decision_kind:null,standardized_col_id:null,error:'Qwen reached its time limit.'},rows[1]],run:{...run,metrics:{...run.metrics,unresolved:1}}});
  expect(result.columns[0].reasons.join(' ')).toContain('Qwen reached its time limit.');
- expect(result.columns[0].reasons.join(' ')).toContain('Choose a canonical or NO_VALID_MAPPING');
+ expect(result.columns[0].reasons.join(' ')).toContain('Choose a standard column or NO_VALID_MAPPING');
  expect(result.messages.join(' ')).toContain('1 column(s)');
 });
 it('does not present last-saved policy errors as if they apply to unsaved choices',()=>{

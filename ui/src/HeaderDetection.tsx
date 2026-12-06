@@ -3,6 +3,7 @@ import { extractRoster, getFile, getHeaders, getPreview } from './ingestionApi';
 import type { Preview, SourceFile, SourceHeader } from './ingestionApi';
 import { workspaceLink } from './workspaceRoutes';
 import { getSheetCard, headerAction } from './sheetWorkflowApi';
+import { HeaderDate } from './SheetDates';
 import type { SheetCard } from './sheetWorkflowApi';
 import HeaderRowPreview from './HeaderRowPreview';
 const message = (error: unknown) => error instanceof Error ? error.message : 'Request failed. Please retry.';
@@ -119,6 +120,7 @@ export default function HeaderDetection({ fileId, initialSheet = '', onDirtyChan
     {file && <>
       <section className="file-summary" aria-label="Uploaded file"><div><strong>{file.original_filename}</strong><div>{formatSize(file.file_size_bytes)} · {file.file_type.toUpperCase()} · <span data-testid="file-status">{canMap ? 'Header Extracted' : 'Pending · confirm this extraction'}</span></div>{file.filename_parse_status && <p className="small mb-0 mt-2">Roster context: {file.filename_parse_status === 'parsed' ? [file.lob, file.state, file.roster_id, file.provider_name].join(' · ') : 'Filename does not match LOB_state_rosterID_ProviderName_datetime; Tier 1 will be skipped.'}</p>}</div><div><span className="source-label">Stored locally</span>{file.output_schema_id && <p className="small mt-2">Source LOB: {file.source_lob ?? file.lob}<br />Output schema: {file.output_schema_id} · v{file.output_schema_version}</p>}</div></section>
       {selectedSheet && <p className="mt-3 mb-0"><strong>Sheet:</strong> {selectedSheet.sheet_name}</p>}
+      {card && <HeaderDate card={card} />}
       {card?.header_status === 'rejected' && <p className="alert alert-danger mt-3">This sheet was rejected{card.rejection_reason ? `. Reason: ${card.rejection_reason}` : '.'} Reopen it to review the headers again.</p>}
       <section className="note-card selection-panel mt-4" aria-label="Header row selection">
         <div className="row g-3 align-items-end">

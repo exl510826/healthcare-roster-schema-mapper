@@ -48,7 +48,7 @@ beforeEach(() => {
 
 it('resolves without saving, applies only matches as drafts, and sends only memory intent', async () => {
   await mount(); await apply();
-  expect(row('A').getByLabelText('Canonical A', { exact: true })).toHaveValue('first');
+  expect(row('A').getByLabelText('Standard column A', { exact: true })).toHaveValue('first');
   expect(row('A').getByText('Tier 1', { exact: true })).toBeVisible();
   expect(row('A').getByText('Draft', { exact: true })).toBeVisible();
   expect(row('B').getByText('Unmapped', { exact: true })).toBeVisible();
@@ -60,7 +60,7 @@ it('resolves without saving, applies only matches as drafts, and sends only memo
 
 it('manual override drops memory intent and changes tier to manual', async () => {
   await mount(); await apply();
-  await userEvent.selectOptions(row('A').getByLabelText('Canonical A', { exact: true }), 'other');
+  await userEvent.selectOptions(row('A').getByLabelText('Standard column A', { exact: true }), 'other');
   expect(row('A').getByText('Manual', { exact: true })).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
   expect(vi.mocked(saveMappings).mock.calls[0][2][0]).not.toHaveProperty('accept_memory');
@@ -71,7 +71,7 @@ it('negative suggestions require explicit review and save as drafts first', asyn
   vi.mocked(resolveMemory).mockResolvedValue(negative);
   await mount(); await apply();
   expect(row('A').getByText('Draft', { exact: true })).toBeVisible();
-  expect(row('A').getByLabelText('Canonical A', { exact: true })).toHaveValue('NO_VALID_MAPPING');
+  expect(row('A').getByLabelText('Standard column A', { exact: true })).toHaveValue('NO_VALID_MAPPING');
   expect(saveMappings).not.toHaveBeenCalled();
   await waitFor(() => expect(row('A').getByRole('button', { name: 'Approve A' })).toBeEnabled());
   await userEvent.click(row('A').getByRole('button', { name: 'Approve A' }));
@@ -94,7 +94,7 @@ it('memory loading and errors preserve manual mapping availability', async () =>
   vi.mocked(resolveMemory).mockImplementationOnce(() => new Promise(() => {}));
   await mount(); await userEvent.click(screen.getByRole('button', { name: 'Resolve memory' }));
   expect(screen.getByText('Resolving deterministic memory…')).toBeVisible();
-  expect(row('A').getByLabelText('Canonical A', { exact: true })).toBeEnabled();
+  expect(row('A').getByLabelText('Standard column A', { exact: true })).toBeEnabled();
 });
 
 it('memory resolver errors are visible and retryable', async () => {

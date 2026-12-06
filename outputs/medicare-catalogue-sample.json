@@ -1,0 +1,344 @@
+{
+  "lob_targets": [
+    {
+      "lob_target_id": "medicare.enrollment.ptan.target",
+      "lob_target_name": "PTAN",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.enrollment.pecos_pac_id.target",
+      "lob_target_name": "PECOS_ASCT_CNTL_ID",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.enrollment.enrollment_id.target",
+      "lob_target_name": "ENRLMT_ID",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.provider.npi.target",
+      "lob_target_name": "NPI",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.provider.middle_name.target",
+      "lob_target_name": "PROVIDER_MIDDLE_NAME",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.provider.last_name.target",
+      "lob_target_name": "PROVIDER_LAST_NAME",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.provider.name_suffix.target",
+      "lob_target_name": "PROVIDER_NAME_SUFFIX",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.provider.credentials.target",
+      "lob_target_name": "PROVIDER_CREDENTIALS",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.provider.organization_name.target",
+      "lob_target_name": "ORGANIZATION_LEGAL_NAME",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.provider.type_code.target",
+      "lob_target_name": "PROVIDER_TYPE_CD",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.provider.primary_specialty.target",
+      "lob_target_name": "PRIMARY_SPECIALTY",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.provider.primary_taxonomy.target",
+      "lob_target_name": "PRIMARY_TAXONOMY_CODE",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.practice.address_line_1.target",
+      "lob_target_name": "PRACTICE_ADDRESS_LINE_1",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.practice.address_line_2.target",
+      "lob_target_name": "PRACTICE_ADDRESS_LINE_2",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.practice.city.target",
+      "lob_target_name": "PRACTICE_CITY",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.practice.state.target",
+      "lob_target_name": "PRACTICE_STATE",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.practice.zip.target",
+      "lob_target_name": "PRACTICE_ZIP",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.practice.country.target",
+      "lob_target_name": "PRACTICE_COUNTRY_CODE",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.practice.phone.target",
+      "lob_target_name": "PRACTICE_PHONE",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.practice.fax.target",
+      "lob_target_name": "PRACTICE_FAX",
+      "lob": "MEDICARE"
+    },
+    {
+      "lob_target_id": "medicare.practice.email.target",
+      "lob_target_name": "PRACTICE_EMAIL",
+      "lob": "MEDICARE"
+    }
+  ],
+  "canonical_columns": [
+    {
+      "canonical_id": "medicare.enrollment.ptan",
+      "canonical_name": "MEDICARE_PTAN",
+      "description": "Provider Transaction Access Number issued for a Medicare enrollment.",
+      "domain": "Medicare Enrollment",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Provider Transaction Access Number", "Medicare PTAN"],
+      "abbreviations": ["PTAN"],
+      "default_lob_target_id": "medicare.enrollment.ptan.target",
+      "valid_lob_target_ids": ["medicare.enrollment.ptan.target"]
+    },
+    {
+      "canonical_id": "medicare.enrollment.pecos_pac_id",
+      "canonical_name": "MEDICARE_PECOS_PAC_ID",
+      "description": "Ten-digit PECOS Associate Control ID for an individual or organization.",
+      "domain": "Medicare Enrollment",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["PECOS Associate Control ID", "PECOS_ASCT_CNTL_ID"],
+      "abbreviations": ["PAC ID"],
+      "default_lob_target_id": "medicare.enrollment.pecos_pac_id.target",
+      "valid_lob_target_ids": ["medicare.enrollment.pecos_pac_id.target"]
+    },
+    {
+      "canonical_id": "medicare.enrollment.enrollment_id",
+      "canonical_name": "MEDICARE_ENROLLMENT_ID",
+      "description": "Identifier PECOS assigns to a Medicare enrollment record.",
+      "domain": "Medicare Enrollment",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Medicare Enrollment ID", "PECOS Enrollment ID"],
+      "default_lob_target_id": "medicare.enrollment.enrollment_id.target",
+      "valid_lob_target_ids": ["medicare.enrollment.enrollment_id.target"]
+    },
+    {
+      "canonical_id": "medicare.provider.npi",
+      "canonical_name": "MEDICARE_PROVIDER_NPI",
+      "description": "Ten-digit National Provider Identifier for an individual or organization.",
+      "domain": "Provider Identity",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["National Provider Identifier", "Provider NPI"],
+      "default_lob_target_id": "medicare.provider.npi.target",
+      "valid_lob_target_ids": ["medicare.provider.npi.target"]
+    },
+    {
+      "canonical_id": "medicare.provider.middle_name",
+      "canonical_name": "MEDICARE_PROVIDER_MIDDLE_NAME",
+      "description": "Middle name or initial of the individual provider.",
+      "domain": "Provider Identity",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Provider Middle Name", "Middle Initial"],
+      "default_lob_target_id": "medicare.provider.middle_name.target",
+      "valid_lob_target_ids": ["medicare.provider.middle_name.target"]
+    },
+    {
+      "canonical_id": "medicare.provider.last_name",
+      "canonical_name": "MEDICARE_PROVIDER_LAST_NAME",
+      "description": "Legal last name of the individual provider.",
+      "domain": "Provider Identity",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Provider Last Name", "Surname", "Family Name"],
+      "default_lob_target_id": "medicare.provider.last_name.target",
+      "valid_lob_target_ids": ["medicare.provider.last_name.target"]
+    },
+    {
+      "canonical_id": "medicare.provider.name_suffix",
+      "canonical_name": "MEDICARE_PROVIDER_NAME_SUFFIX",
+      "description": "Suffix that follows the individual provider's last name, such as Jr. or III.",
+      "domain": "Provider Identity",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Name Suffix", "Provider Suffix"],
+      "default_lob_target_id": "medicare.provider.name_suffix.target",
+      "valid_lob_target_ids": ["medicare.provider.name_suffix.target"]
+    },
+    {
+      "canonical_id": "medicare.provider.credentials",
+      "canonical_name": "MEDICARE_PROVIDER_CREDENTIALS",
+      "description": "Professional credentials of the individual provider, such as MD or DO.",
+      "domain": "Provider Identity",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Provider Credential Text", "Professional Credentials"],
+      "default_lob_target_id": "medicare.provider.credentials.target",
+      "valid_lob_target_ids": ["medicare.provider.credentials.target"]
+    },
+    {
+      "canonical_id": "medicare.provider.organization_name",
+      "canonical_name": "MEDICARE_PROVIDER_ORGANIZATION_NAME",
+      "description": "Legal business name of the provider organization or group.",
+      "domain": "Provider Identity",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Organization Legal Name", "Legal Business Name", "Provider Organization Name"],
+      "default_lob_target_id": "medicare.provider.organization_name.target",
+      "valid_lob_target_ids": ["medicare.provider.organization_name.target"]
+    },
+    {
+      "canonical_id": "medicare.provider.type_code",
+      "canonical_name": "MEDICARE_PROVIDER_TYPE_CODE",
+      "description": "Code that identifies the provider type in Medicare enrollment.",
+      "domain": "Provider Classification",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Medicare Provider Type Code", "Enrollment Provider Type Code"],
+      "default_lob_target_id": "medicare.provider.type_code.target",
+      "valid_lob_target_ids": ["medicare.provider.type_code.target"]
+    },
+    {
+      "canonical_id": "medicare.provider.primary_specialty",
+      "canonical_name": "MEDICARE_PROVIDER_PRIMARY_SPECIALTY",
+      "description": "Main clinical specialty listed for the provider.",
+      "domain": "Provider Classification",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Primary Specialty", "Primary Provider Specialty"],
+      "default_lob_target_id": "medicare.provider.primary_specialty.target",
+      "valid_lob_target_ids": ["medicare.provider.primary_specialty.target"]
+    },
+    {
+      "canonical_id": "medicare.provider.primary_taxonomy",
+      "canonical_name": "MEDICARE_PROVIDER_PRIMARY_TAXONOMY",
+      "description": "Primary health care provider taxonomy code for the provider's classification or specialty.",
+      "domain": "Provider Classification",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Primary Taxonomy", "Primary Taxonomy Code", "Healthcare Provider Taxonomy Code"],
+      "default_lob_target_id": "medicare.provider.primary_taxonomy.target",
+      "valid_lob_target_ids": ["medicare.provider.primary_taxonomy.target"]
+    },
+    {
+      "canonical_id": "medicare.practice.address_line_1",
+      "canonical_name": "MEDICARE_PRACTICE_ADDRESS_LINE_1",
+      "description": "First street address line for the provider's practice location.",
+      "domain": "Practice Location",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Practice Address 1", "Practice Street Address", "Service Location Address 1"],
+      "default_lob_target_id": "medicare.practice.address_line_1.target",
+      "valid_lob_target_ids": ["medicare.practice.address_line_1.target"]
+    },
+    {
+      "canonical_id": "medicare.practice.address_line_2",
+      "canonical_name": "MEDICARE_PRACTICE_ADDRESS_LINE_2",
+      "description": "Second address line for the practice location, such as a suite or unit.",
+      "domain": "Practice Location",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Practice Address 2", "Practice Suite", "Service Location Address 2"],
+      "default_lob_target_id": "medicare.practice.address_line_2.target",
+      "valid_lob_target_ids": ["medicare.practice.address_line_2.target"]
+    },
+    {
+      "canonical_id": "medicare.practice.city",
+      "canonical_name": "MEDICARE_PRACTICE_CITY",
+      "description": "City where the provider's practice is located.",
+      "domain": "Practice Location",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Practice City", "Service Location City"],
+      "default_lob_target_id": "medicare.practice.city.target",
+      "valid_lob_target_ids": ["medicare.practice.city.target"]
+    },
+    {
+      "canonical_id": "medicare.practice.state",
+      "canonical_name": "MEDICARE_PRACTICE_STATE",
+      "description": "State or territory for the provider's practice location.",
+      "domain": "Practice Location",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Practice State", "Service Location State"],
+      "default_lob_target_id": "medicare.practice.state.target",
+      "valid_lob_target_ids": ["medicare.practice.state.target"]
+    },
+    {
+      "canonical_id": "medicare.practice.zip",
+      "canonical_name": "MEDICARE_PRACTICE_ZIP",
+      "description": "ZIP or postal code for the practice location. Stored as text to preserve leading zeroes.",
+      "domain": "Practice Location",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Practice ZIP Code", "Practice Postal Code", "Service Location ZIP"],
+      "default_lob_target_id": "medicare.practice.zip.target",
+      "valid_lob_target_ids": ["medicare.practice.zip.target"]
+    },
+    {
+      "canonical_id": "medicare.practice.country",
+      "canonical_name": "MEDICARE_PRACTICE_COUNTRY_CODE",
+      "description": "Country code for the provider's practice location.",
+      "domain": "Practice Location",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Practice Country Code", "Service Location Country Code"],
+      "default_lob_target_id": "medicare.practice.country.target",
+      "valid_lob_target_ids": ["medicare.practice.country.target"]
+    },
+    {
+      "canonical_id": "medicare.practice.phone",
+      "canonical_name": "MEDICARE_PRACTICE_PHONE",
+      "description": "Business telephone number for the provider's practice location.",
+      "domain": "Practice Contact",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Practice Telephone", "Office Phone", "Business Practice Phone"],
+      "default_lob_target_id": "medicare.practice.phone.target",
+      "valid_lob_target_ids": ["medicare.practice.phone.target"]
+    },
+    {
+      "canonical_id": "medicare.practice.fax",
+      "canonical_name": "MEDICARE_PRACTICE_FAX",
+      "description": "Business fax number for the provider's practice location.",
+      "domain": "Practice Contact",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Practice Fax Number", "Office Fax"],
+      "default_lob_target_id": "medicare.practice.fax.target",
+      "valid_lob_target_ids": ["medicare.practice.fax.target"]
+    },
+    {
+      "canonical_id": "medicare.practice.email",
+      "canonical_name": "MEDICARE_PRACTICE_EMAIL",
+      "description": "Business email address for the practice location or office.",
+      "domain": "Practice Contact",
+      "data_type": "string",
+      "field_type": "scalar",
+      "aliases": ["Practice Email", "Office Email", "Practice Contact Email"],
+      "default_lob_target_id": "medicare.practice.email.target",
+      "valid_lob_target_ids": ["medicare.practice.email.target"]
+    }
+  ]
+}

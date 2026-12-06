@@ -7,8 +7,8 @@ import { listOutputSchemas } from '../src/outputSchemaApi';
 import { uploadRoster } from '../src/ingestionApi';
 import type { SheetCard } from '../src/sheetWorkflowApi';
 import * as workflow from '../src/sheetWorkflowApi';
-vi.mock('../src/sheetWorkflowApi', () => ({ listSheetCards: vi.fn() }));
-vi.mock('../src/outputSchemaApi', () => ({ listOutputSchemas: vi.fn() }));
+vi.mock('../src/sheetWorkflowApi', () => ({ listSheetCards: vi.fn(), listRosterCounts: vi.fn() }));
+vi.mock('../src/outputSchemaApi', async importOriginal => ({ ...await importOriginal<typeof import('../src/outputSchemaApi')>(), listOutputSchemas: vi.fn() }));
 vi.mock('../src/ingestionApi', () => ({ uploadRoster: vi.fn() }));
 const pending: SheetCard = { source_file_id: 'file-1', source_sheet_id: 'sheet-1', parent_filename: 'same.csv', display_filename: 'same.csv', sheet_name: 'Pending roster', sheet_type: null, sheet_type_required: false, source_lob: 'MEDICAID', output_schema_id: 'MEDICAID_PROVIDER_DEMOGRAPHICS_V1', header_status: 'pending', mapping_enabled: false, revision: 0, header_row: null, header_count: 0, rejection_reason: null, state_version: 0, mapping: null };
 const extracted: SheetCard = { ...pending, source_file_id: 'file-2', source_sheet_id: 'sheet-2', sheet_name: 'Saved roster', header_status: 'headers_saved', mapping_enabled: true, revision: 3, header_row: 2, header_count: 4 };
@@ -16,6 +16,7 @@ beforeEach(() => {
   vi.resetAllMocks(); window.localStorage.clear(); window.history.replaceState(null, '', '#workspace');
   vi.mocked(listOutputSchemas).mockResolvedValue([{ output_schema_id: 'MEDICAID_PROVIDER_DEMOGRAPHICS_V1', source_lob: 'MEDICAID', schema_name: 'Provider Demographics', version: 1, active: true }]);
   vi.mocked(workflow.listSheetCards).mockResolvedValue({ cards: [pending, extracted], has_more: false });
+  vi.mocked(workflow.listRosterCounts).mockResolvedValue([]);
 });
 it('shows processing milestones and links to separate phase pages', async () => {
   render(<FileLifecycle />);
@@ -25,7 +26,7 @@ it('shows processing milestones and links to separate phase pages', async () => 
   expect(within(savedCard).getByText('◷ Ready for Mapping')).toBeVisible();
   expect(within(savedCard).getByRole('link', { name: 'Start Mapping' })).toHaveAttribute('href', '#mapping?view=mapping&file=file-2&sheet=sheet-2&revision=3');
   expect(screen.queryByLabelText('Roster file')).not.toBeInTheDocument();
-  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Search by' })).toHaveValue('roster_id');
   expect(screen.queryByRole('link', { name: 'Header Excel' })).not.toBeInTheDocument();
 });
 it('refreshes completed stage metrics without starting a mapping job', async () => {
@@ -66,6 +67,11 @@ it('keeps loaded cards when refresh fails and clears the warning on recovery', a
 });
 
 it('uploads with the chosen format and links directly to the new roster’s headers', async () => {
+  vi.mocked(listOutputSchemas).mockResolvedValue([
+    { output_schema_id: 'MEDICAID_PROVIDER_DEMOGRAPHICS_V1', source_lob: 'MEDICAID', schema_name: 'Provider Demographics', version: 1, active: true },
+    { output_schema_id: 'MEDICARE_V1', source_lob: 'MEDICARE', schema_name: 'Medicare Provider Roster', version: 1, active: true },
+    { output_schema_id: 'DENTAL_V1', source_lob: 'DENTAL', schema_name: 'Dental Provider Roster', version: 1, active: true },
+  ]);
   vi.mocked(uploadRoster).mockResolvedValue({ source_file_id: 'new-file', original_filename: 'new.csv' } as never);
   render(<ProcessFile />);
   const firstStep = screen.getByRole('region', { name: 'Choose Output Format' });
@@ -74,12 +80,14 @@ it('uploads with the chosen format and links directly to the new roster’s head
   await waitFor(() => expect(within(firstStep).getByRole('combobox', { name: 'Output format' })).toHaveValue('MEDICAID_PROVIDER_DEMOGRAPHICS_V1'));
   expect(screen.getAllByRole('combobox')).toHaveLength(1);
   const user = userEvent.setup({ applyAccept: false });
+  expect(within(firstStep).getByRole('option', { name: 'Dental Provider Roster' })).toBeInTheDocument();
+  await user.selectOptions(within(firstStep).getByRole('combobox', { name: 'Output format' }), 'MEDICARE_V1');
   await user.upload(screen.getByLabelText('Roster file'), new File(['bad'], 'bad.xls'));
   expect(await screen.findByRole('alert')).toHaveTextContent('unsupported file type');
   expect(uploadRoster).not.toHaveBeenCalled();
   await user.upload(screen.getByLabelText('Roster file'), new File(['NPI\n1111111111'], 'new.csv'));
   expect(await screen.findByRole('link', { name: 'Review uploaded headers' })).toHaveAttribute('href', '#headers?view=headers&file=new-file');
-  expect(uploadRoster).toHaveBeenCalledWith(expect.any(File), expect.any(Function), expect.any(AbortSignal), 'MEDICAID_PROVIDER_DEMOGRAPHICS_V1');
+  expect(uploadRoster).toHaveBeenCalledWith(expect.any(File), expect.any(Function), expect.any(AbortSignal), 'MEDICARE_V1');
   expect(screen.getByRole('link', { name: 'View File Lifecycle' })).toHaveAttribute('href', '#file-lifecycle');
   expect(workflow.listSheetCards).not.toHaveBeenCalled();
 });

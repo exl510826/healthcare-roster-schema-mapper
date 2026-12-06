@@ -291,7 +291,7 @@ def assemble_decision(item, jev, qwen, reason, settings, requests):
     else:
         decision, canonical, source = jev["decision"], jev["canonical_id"], "jev"
         summary = (
-            "JEV selected a canonical from this header's supplied Top-K."
+            "JEV selected a standard column from this header's Top-K candidates."
             if canonical
             else ("JEV returned NO_VALID_MAPPING for this header's supplied candidates.")
         )

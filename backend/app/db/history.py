@@ -26,6 +26,9 @@ def where_history(filters):
         if filters.get(key):
             conditions.append(f"CHARINDEX(?,{column})>0")
             parameters.append(filters[key])
+    if filters.get("roster_id"):
+        conditions.append("CHARINDEX(LOWER(?),LOWER(f.roster_id))>0")
+        parameters.append(filters["roster_id"])
     for key, column in [
         ("status", "d.status"),
         ("canonical_id", "d.standardized_col_id"),
@@ -89,7 +92,8 @@ def mapping_rows(connection, where, parameters, suffix=""):
         """SELECT d.*,
         h.raw_header,h.normalized_header,h.column_index,h.column_letter,h.extraction_revision,
         h.active AS source_header_active,h.superseded_at,s.sheet_name,s.source_sheet_id,
-        f.source_file_id,f.original_filename,v.version_number AS catalogue_version_number,
+        f.source_file_id,f.original_filename,f.roster_id,
+        v.version_number AS catalogue_version_number,
         c.canonical_name AS standardized_col_name,l.lob_target_name """
         + JOINS
         + where

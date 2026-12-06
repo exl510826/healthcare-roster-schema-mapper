@@ -52,14 +52,24 @@ def load_manifest(path=None):
     ]
 
 
-def list_schemas(connection, active_only=True):
+USABLE_OUTPUT_FORMAT = """EXISTS (
+    SELECT 1 FROM agent_mapper.lob_targets l
+    JOIN agent_mapper.canonical_lob_applicability a ON a.lob_target_id=l.lob_target_id
+    JOIN agent_mapper.canonical_columns c ON c.canonical_id=a.canonical_id
+    WHERE l.output_schema_id=s.output_schema_id AND l.active=1
+        AND l.vector_canonical_id IS NULL AND a.active=1 AND c.active=1
+)"""
+
+
+def list_schemas(connection, active_only=True, *, upload_ready=False):
     from app.db.catalogue import rows
 
     return rows(
         connection,
         "SELECT output_schema_id,source_lob,schema_name,version,active,"
-        "is_demo,source_manifest_hash FROM agent_mapper.output_schemas"
-        + (" WHERE active=1" if active_only else "")
+        "is_demo,source_manifest_hash FROM agent_mapper.output_schemas s WHERE 1=1"
+        + (" AND active=1" if active_only else "")
+        + (" AND " + USABLE_OUTPUT_FORMAT if upload_ready else "")
         + " ORDER BY schema_name,version",
     )
 
@@ -80,7 +90,8 @@ def schema_details(connection, identifier):
     columns = rows(
         connection,
         """SELECT l.lob_target_id AS output_column_id,
-        l.lob_target_name AS output_column_name,l.ordinal_position,l.output_data_type AS data_type,
+        l.lob_target_name AS output_column_name,l.ordinal_position,
+        COALESCE(l.output_data_type,c.data_type) AS data_type,
         l.active,c.canonical_id,c.canonical_name AS standardized_col_name,c.domain,
         t.rule_version,t.description AS transformation_rule
         FROM agent_mapper.lob_targets l

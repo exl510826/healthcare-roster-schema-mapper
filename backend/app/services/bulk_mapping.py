@@ -23,18 +23,25 @@ from app.reasoning.service import input_identity
 from app.semantic.config import load_semantic_settings
 from app.semantic.hybrid import retrieval_evidence
 from app.semantic.retrieval import prepare_retrieval, retrieve_prepared
-from app.services.sheet_workflow import encode, require_confirmed, sheet_lock
+from app.services.sheet_workflow import (
+    MAPPING_COMPLETION_JOIN,
+    encode,
+    require_confirmed,
+    sheet_lock,
+)
 
 TIER0_APPROVER = "Agent-Mapper (Tier 0)"
 logger = logging.getLogger(__name__)
 
 
-def get_run(connection, run_id, lock=False):
+def get_run(connection, run_id, lock=False, *, include_activity=False):
+    columns = "r.*,completion.processed_at" if include_activity else "r.*"
     found = rows(
         connection,
-        "SELECT * FROM agent_mapper.sheet_mapping_runs "
+        f"SELECT {columns} FROM agent_mapper.sheet_mapping_runs r "
         + ("WITH(UPDLOCK,HOLDLOCK) " if lock else "")
-        + "WHERE run_id=?",
+        + (MAPPING_COMPLETION_JOIN + " " if include_activity else "")
+        + "WHERE r.run_id=?",
         run_id,
     )
     if not found:
@@ -610,9 +617,9 @@ def save_draft(connection, run_id, version, edits):
             canonical = edit["standardized_col_id"]
             kind = "no_mapping" if edit["no_mapping"] else "mapping" if canonical else None
             if canonical and canonical not in defaults:
-                raise ValueError("Choose an active canonical from this output schema.")
+                raise ValueError("Choose an active standard column from this output format.")
             if edit["no_mapping"] and canonical:
-                raise ValueError("NO_VALID_MAPPING requires a null canonical.")
+                raise ValueError("Clear the standard column when choosing NO_VALID_MAPPING.")
             info = defaults.get(canonical, {})
             target = edit.get(
                 "lob_target_id",
@@ -639,7 +646,7 @@ def save_draft(connection, run_id, version, edits):
                         )
                 row["lob_target_name"] = instance["lob_target_name"]
             elif canonical and target not in info.get("allowed_lob_target_ids", []):
-                raise ValueError("Choose an active allowed LOB target for this canonical.")
+                raise ValueError("Choose an active LOB target allowed for this standard column.")
             if not canonical:
                 target = None
             changed = (canonical, target, kind) != (
@@ -680,7 +687,7 @@ def save_draft(connection, run_id, version, edits):
                 "edited_headers": [str(e["source_header_id"]) for e in edits],
             },
         )
-        result = public_run(get_run(connection, run_id))
+        result = public_run(get_run(connection, run_id, include_activity=True))
         connection.commit()
         return result
     except Exception:
@@ -979,4 +986,4 @@ def publish_approval(connection, run, reviewer, automatic=False):
         },
         **actor,
     )
-    return public_run(get_run(connection, run_id))
+    return public_run(get_run(connection, run_id, include_activity=True))

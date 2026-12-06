@@ -95,7 +95,7 @@ def evaluate_guardrails(proposal, facts, config):
     check(
         "no_mapping",
         not negative or proposal.get("lob_target_id") is None,
-        "NO_VALID_MAPPING requires null canonical and LOB targets.",
+        "Clear the standard column and LOB target when choosing NO_VALID_MAPPING.",
     )
     check(
         "output_schema",
@@ -107,7 +107,7 @@ def evaluate_guardrails(proposal, facts, config):
     check(
         "canonical_validity",
         bool(canonical.get("active")),
-        "Canonical column must exist and be active.",
+        "Choose a standard column that exists and is active.",
     )
     source_type = facts.get("source_type", "unknown")
     target_type = canonical.get("data_type", "unknown")
@@ -148,12 +148,12 @@ def evaluate_guardrails(proposal, facts, config):
     check(
         "lob_default",
         bool(info.get("default_lob_target_id")),
-        "Canonical must have exactly one active allowed default LOB target.",
+        "The standard column must have exactly one active, allowed default LOB target.",
     )
     check(
         "lob_target_allowed",
         bool(target and target in info.get("allowed_lob_target_ids", [])),
-        "Final LOB target must be active and allowed for the canonical.",
+        "Choose an active LOB target allowed for this standard column.",
     )
     checks.append(
         result(

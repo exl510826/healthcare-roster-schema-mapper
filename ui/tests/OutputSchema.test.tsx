@@ -15,14 +15,14 @@ it('shows the active version and offers explicit activation of existing versions
   }));
   render(<OutputVersionManager schemas={schemas} busy={false} onActivated={onActivated}
     perform={async action => { await action(); return true; }} />);
-  expect(screen.getByText('Active version · V2')).toBeVisible();
-  expect(screen.getByText('V1 · Provider V1 · Inactive')).not.toBeVisible();
+  expect(screen.getByText('V2 · MEDICAID · Provider V2 · Active')).not.toBeVisible();
   await userEvent.click(screen.getByText('Manage output versions'));
-  expect(screen.getByText('V1 · Provider V1 · Inactive')).toBeVisible();
+  expect(screen.getByText('V2 · MEDICAID · Provider V2 · Active')).toBeVisible();
+  expect(screen.getByText('V1 · MEDICAID · Provider V1 · Inactive')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Upload new version' })).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Make V1 active' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Make MEDICAID V1 active' }));
   expect(fetch).toHaveBeenCalledWith('/api/output-schemas/medicaid-v1/activate', { method: 'POST' });
-  expect(onActivated).toHaveBeenCalledOnce();
+  expect(onActivated).toHaveBeenCalledWith('medicaid-v1');
 });
 
 it('rejects a failed schema lookup instead of inventing output choices', async () => {

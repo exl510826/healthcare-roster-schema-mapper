@@ -43,7 +43,7 @@ test('eligible proposal still requires human bulk approval and retains policy ev
 
 test('duplicate and uncalibrated rows require individual review and support audited soft override', async ({ page, request }) => {
   const { scope } = await open(page, request, 2);
-  for (const letter of ['A', 'B']) await row(page, letter).getByLabel(`Canonical ${letter}`, { exact: true }).selectOption('synthetic.member_first_name');
+  for (const letter of ['A', 'B']) await row(page, letter).getByLabel(`Standard column ${letter}`, { exact: true }).selectOption('synthetic.member_first_name');
   await expect(row(page).getByText('Needs Review', { exact: true })).toBeVisible(); await expect(row(page).getByLabel('Select mapping A')).toBeDisabled();
   await page.getByLabel('Status filter').selectOption('needs_review'); await expect(row(page, 'B')).toBeVisible();
   await row(page).getByRole('button', { name: 'Details A', exact: true }).click();
@@ -57,16 +57,16 @@ test('duplicate and uncalibrated rows require individual review and support audi
 
 test('hard datatype block prevents approval until human correction', async ({ page, request }) => {
   const { scope } = await open(page, request, 1, 'true');
-  await row(page).getByLabel('Canonical A', { exact: true }).selectOption('synthetic.member_date_of_birth');
+  await row(page).getByLabel('Standard column A', { exact: true }).selectOption('synthetic.member_date_of_birth');
   await expect(row(page).getByText('Blocked', { exact: true })).toBeVisible(); await expect(row(page).getByRole('button', { name: 'Approve A', exact: true })).toBeDisabled();
   await page.getByLabel('Status filter').selectOption('blocked'); await expect(row(page)).toBeVisible(); await capture(page, 'blocked');
-  await page.getByLabel('Status filter').selectOption('all'); await row(page).getByLabel('Canonical A', { exact: true }).selectOption('synthetic.member_id');
+  await page.getByLabel('Status filter').selectOption('all'); await row(page).getByLabel('Standard column A', { exact: true }).selectOption('synthetic.member_id');
   await expect(row(page).getByText('Needs Review', { exact: true })).toBeVisible(); await row(page).getByRole('button', { name: 'Approve A', exact: true }).click(); expect((await save(page, request, scope))[0].status).toBe('approved');
 });
 
 test('allowed LOB alternative remains editable and is recorded', async ({ page, request }) => {
   const { scope } = await open(page, request);
-  await row(page).getByLabel('Canonical A', { exact: true }).selectOption('synthetic.member_id'); await expect(row(page).getByLabel('LOB A', { exact: true })).toHaveValue('synthetic.demographics');
+  await row(page).getByLabel('Standard column A', { exact: true }).selectOption('synthetic.member_id'); await expect(row(page).getByLabel('LOB A', { exact: true })).toHaveValue('synthetic.demographics');
   // Empty applicability preserves Phase 4 unrestricted semantics; active Provider is allowed.
   const targets = await (await request.get('/api/lob-targets')).json(); const alternate = targets.find((item: { lob_target_id: string }) => item.lob_target_id !== 'synthetic.demographics' && !(item as { output_schema_id?: string }).output_schema_id); expect(alternate).toBeTruthy();
   await row(page).getByLabel('LOB A', { exact: true }).selectOption(alternate.lob_target_id);
@@ -74,7 +74,7 @@ test('allowed LOB alternative remains editable and is recorded', async ({ page, 
 });
 
 test('new policy version leaves historical evaluation unchanged', async ({ page, request }) => {
-  const { scope } = await open(page, request); await row(page).getByLabel('Canonical A', { exact: true }).selectOption('synthetic.member_id'); const saved = (await save(page, request, scope))[0];
+  const { scope } = await open(page, request); await row(page).getByLabel('Standard column A', { exact: true }).selectOption('synthetic.member_id'); const saved = (await save(page, request, scope))[0];
   const old = saved.provenance_json.governance.policy_version_id;
   const switched = await (await request.post('/api/__phase9/policy-switch')).json(); expect(switched.policy_version_id).not.toBe(old);
   expect((await (await request.get(scope + '/mapping')).json()).decisions[0].provenance_json.governance.policy_version_id).toBe(old);

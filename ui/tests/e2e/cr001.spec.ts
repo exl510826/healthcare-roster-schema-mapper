@@ -55,7 +55,7 @@ test('dashboard → detection → persisted extraction → full mapping → save
   await page.screenshot({ path: info.outputPath('03-extracted-dashboard.png'), fullPage: false });
   await card.getByRole('link', { name: 'Manual Mapping', exact: true }).click();
   await loaded(page);
-  await expect(page.locator('.mapping-table thead th')).toHaveText(['Select', 'Raw Col', 'Standardized Col', 'Top-K Candidates', 'LOB Target', 'Tier Used', 'Reasoning', 'Status']);
+  await expect(page.locator('.mapping-table thead th')).toHaveText(['Select', 'Raw Col', 'Standard Column', 'Top-K Candidates', 'LOB Target', 'Tier Used', 'Reasoning', 'Status']);
   await page.getByRole('button', { name: 'Resolve memory', exact: false }).click();
   await page.getByRole('button', { name: 'Retrieve semantic candidates', exact: true }).click();
   const first = page.getByRole('row', { name: 'Mapping column A', exact: true });
@@ -117,11 +117,11 @@ test('navigation is read-only and stale deep links cannot bypass backend guards'
 test('dirty Back and browser navigation preserve edits when cancelled', async ({ page, request }) => {
   const { file, root } = await create(request); await extract(request, root);
   await page.goto(mappingHash(file)); await loaded(page);
-  await page.getByLabel('Canonical A', { exact: true }).selectOption('medicaid.v1.provider_npi');
+  await page.getByLabel('Standard column A', { exact: true }).selectOption('medicaid.v1.provider_npi');
   let dialogs = 0;
   page.on('dialog', async dialog => { dialogs++; await dialog.dismiss(); });
   await page.getByRole('link', { name: 'Back to Mapping Workspace', exact: true }).click();
-  await expect(page.getByLabel('Canonical A', { exact: true })).toHaveValue('medicaid.v1.provider_npi');
+  await expect(page.getByLabel('Standard column A', { exact: true })).toHaveValue('medicaid.v1.provider_npi');
   expect(dialogs).toBe(1);
   await page.getByRole('link', { name: 'Mapping History', exact: true }).click();
   expect(dialogs).toBe(2); await expect(page.getByRole('heading', { name: 'Manual Mapping', exact: true })).toBeVisible();
@@ -170,11 +170,11 @@ test('manual correction, reject, no mapping, filters and export keep the file ex
   const { file, root } = await create(request); await extract(request, root);
   await page.goto(mappingHash(file)); await loaded(page);
   const row = (letter: string) => page.getByRole('row', { name: `Mapping column ${letter}`, exact: true });
-  await page.getByLabel('Canonical A', { exact: true }).selectOption('medicaid.v1.provider_npi');
-  await page.getByLabel('Canonical B', { exact: true }).selectOption('medicaid.v1.provider_first_name');
+  await page.getByLabel('Standard column A', { exact: true }).selectOption('medicaid.v1.provider_npi');
+  await page.getByLabel('Standard column B', { exact: true }).selectOption('medicaid.v1.provider_first_name');
   await expect(row('A').getByRole('button', { name: 'Reject A', exact: true })).toBeEnabled();
   await row('A').getByRole('button', { name: 'Reject A', exact: true }).click();
-  await page.getByLabel('Canonical E', { exact: true }).selectOption('NO_VALID_MAPPING');
+  await page.getByLabel('Standard column E', { exact: true }).selectOption('NO_VALID_MAPPING');
   await expect(page.getByLabel('LOB E', { exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Approve selected', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Save mappings', exact: true }).click();

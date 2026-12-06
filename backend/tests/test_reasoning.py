@@ -286,7 +286,7 @@ def test_lob_default_allowed_override_and_configuration_warning():
     assert validate_lob_selection({"a": info}, "a", "alternative", True)[1]["human_override"]
     with pytest.raises(ValueError, match="explicit human"):
         validate_lob_selection({"a": info}, "a", "alternative")
-    with pytest.raises(ValueError, match="not allowed"):
+    with pytest.raises(ValueError, match="LOB target allowed for this standard column"):
         validate_lob_selection({"a": info}, "a", "forged", True)
     assert resolve_default({**column, "default_lob_target_id": None}, targets)[
         "lob_default_warning"

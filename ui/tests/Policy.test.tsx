@@ -23,7 +23,7 @@ beforeEach(() => {
 it.each(['eligible', 'needs_review', 'blocked'] as const)('renders and filters %s, permits bulk selection only when eligible', async outcome => {
   vi.mocked(evaluatePolicy).mockResolvedValue([governance(outcome)]);
   render(<ManualMapping fileId="f" sheetId="s" />); await screen.findByText('Saved state loaded');
-  await userEvent.selectOptions(screen.getByLabelText('Canonical A', { exact: true }), 'member');
+  await userEvent.selectOptions(screen.getByLabelText('Standard column A', { exact: true }), 'member');
   const row = within(screen.getByRole('row', { name: 'Mapping column A' }));
   const label = outcome === 'eligible' ? 'Eligible' : outcome === 'needs_review' ? 'Needs Review' : 'Blocked';
   await waitFor(() => expect(row.getByText(label, { exact: true })).toBeVisible());

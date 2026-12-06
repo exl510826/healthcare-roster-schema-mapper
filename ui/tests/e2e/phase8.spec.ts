@@ -33,7 +33,7 @@ for (const kind of ['clear', 'ambiguous', 'fallback']) test(`${kind} recommendat
   const source = kind === 'clear' ? 'jev' : 'qwen'; expect(result.recommendation_source).toBe(source);
   if (source === 'jev') expect(result.qwen).toBeNull();
   expect((await (await request.get(scope + '/mapping')).json()).decisions).toEqual([]);
-  await expect(row(page).getByLabel('Canonical A', { exact: true })).toHaveValue('');
+  await expect(row(page).getByLabel('Standard column A', { exact: true })).toHaveValue('');
   await row(page).getByRole('button', { name: `Accept ${source === 'jev' ? 'JEV' : 'Qwen'} recommendation`, exact: true }).click();
   await expect(row(page).getByLabel('LOB A', { exact: true })).toHaveValue(result.default_lob_target_id);
   await expect(row(page).getByLabel('LOB A', { exact: true })).toBeEnabled();
@@ -46,7 +46,7 @@ for (const kind of ['clear', 'ambiguous', 'fallback']) test(`${kind} recommendat
 test('manual override retains original AI recommendation', async ({ page, request }) => {
   const { scope, result } = await open(page, request, 'clear override');
   const other = result.canonical_id === 'synthetic.member_id' ? 'synthetic.member_first_name' : 'synthetic.member_id';
-  await row(page).getByLabel('Canonical A', { exact: true }).selectOption(other);
+  await row(page).getByLabel('Standard column A', { exact: true }).selectOption(other);
   await expect(row(page).getByLabel('LOB A', { exact: true })).toHaveValue('synthetic.demographics');
   const saved = await save(page, request, scope); expect(saved.tier_used).toBe('manual'); expect(saved.standardized_col_id).toBe(other);
   expect(saved.provenance_json.original_recommendation.canonical_id).toBe(result.canonical_id); await evidence(page, 'manual-override');
@@ -55,7 +55,7 @@ test('manual override retains original AI recommendation', async ({ page, reques
 test('both AI failures leave Top-K and manual mapping available', async ({ page, request }) => {
   const { scope, result } = await open(page, request, 'both failed'); expect(result.decision).toBe('needs_review'); expect(result.tier3_staging_id).toBeNull();
   await expect(row(page).getByText('AI: Needs Review', { exact: true })).toBeVisible();
-  await row(page).getByLabel('Canonical A', { exact: true }).selectOption('synthetic.member_id');
+  await row(page).getByLabel('Standard column A', { exact: true }).selectOption('synthetic.member_id');
   const saved = await save(page, request, scope); expect(saved.tier_used).toBe('manual'); await evidence(page, 'failure-manual');
 });
 

@@ -31,8 +31,8 @@ it('retains all eight columns and saves manual edits as draft without row approv
   render(<BulkMappingReview fileId="file-1" sheetId="sheet-1" revision={1} onDirtyChange={dirty} />);
   expect(await screen.findAllByRole('columnheader')).toHaveLength(8);
   expect(screen.queryByRole('button', { name: 'Approve A' })).not.toBeInTheDocument();
-  expect(screen.getByLabelText('Search Canonical A')).toBeEnabled();
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Canonical A' }), 'NO_VALID_MAPPING');
+  expect(screen.getByLabelText('Search Standard column A')).toBeEnabled();
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Standard column A' }), 'NO_VALID_MAPPING');
   expect(screen.getByRole('button', { name: 'Save Draft' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Approve File Mapping' })).toBeDisabled();
   await waitFor(() => expect(dirty).toHaveBeenCalledWith(true));
@@ -48,7 +48,7 @@ it('keeps running jobs read-only while displaying persisted progress', async () 
   vi.mocked(workflow.ensureSheetRun).mockResolvedValue({ ...run, status: 'running' });
   render(<BulkMappingReview fileId="file-1" sheetId="sheet-1" revision={1} onDirtyChange={() => {}} />);
   expect(await screen.findByText('Mapping run running: 1/1')).toBeVisible();
-  expect(screen.getByRole('combobox', { name: 'Canonical A' })).toBeDisabled();
+  expect(screen.getByRole('combobox', { name: 'Standard column A' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Re-run Mapping' })).toBeDisabled();
 });
 
@@ -61,10 +61,10 @@ it.each(['jev', 'qwen'] as const)('restores the %s Top-K star from saved provena
 
 it('keeps save, approve and rerun in one wrapping action bar and searches definition keywords', async () => {
   render(<BulkMappingReview fileId="file-1" sheetId="sheet-1" revision={1} onDirtyChange={() => {}} />);
-  await screen.findByRole('combobox', { name: 'Canonical A' });
+  await screen.findByRole('combobox', { name: 'Standard column A' });
   const actions = screen.getByLabelText('Mapping actions');
   for (const label of ['Save Draft', 'Approve File Mapping', 'Re-run Mapping']) expect(actions).toContainElement(screen.getByRole('button', { name: label }));
-  await userEvent.type(screen.getByLabelText('Search Canonical A'), 'Provider');
+  await userEvent.type(screen.getByLabelText('Search Standard column A'), 'Provider');
   expect(screen.getByRole('option', { name: 'PROVIDER_NPI' })).toBeInTheDocument();
 });
 it('shows actual JEV routing evidence without generating an explanation', async () => {
@@ -158,7 +158,7 @@ it('blocks approval while the just-saved edit version is waiting for validation'
   });
   render(<BulkMappingReview fileId="file-1" sheetId="sheet-1" revision={1} onDirtyChange={() => {}} />);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Approve File Mapping' })).toBeEnabled());
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Canonical A' }), 'NO_VALID_MAPPING');
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Standard column A' }), 'NO_VALID_MAPPING');
   expect(screen.getByLabelText('Approval readiness')).toHaveTextContent('Save Draft to check your latest changes');
   await userEvent.click(screen.getByRole('button', { name: 'Save Draft' }));
   await screen.findByText('Draft saved. No approval has been recorded.');

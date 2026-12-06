@@ -46,7 +46,7 @@ def initialize_synthetic_defaults(connection):
 def validate_lob_selection(defaults, canonical_id, submitted, override=False):
     info = defaults.get(canonical_id)
     if not info:
-        raise ValueError("The canonical column is missing or inactive.")
+        raise ValueError("The standard column is missing or inactive.")
     default = info["default_lob_target_id"]
     selected = submitted if override else default
     if not override and submitted is not None and submitted != default:
@@ -54,7 +54,7 @@ def validate_lob_selection(defaults, canonical_id, submitted, override=False):
     if not selected:
         raise ValueError(info["lob_default_warning"] or "Choose a configured LOB target.")
     if selected not in info["allowed_lob_target_ids"]:
-        raise ValueError("The LOB target override is not allowed for this canonical column.")
+        raise ValueError("Choose a LOB target allowed for this standard column.")
     return selected, {
         "default_lob_target_id": default,
         "selected_lob_target_id": selected,

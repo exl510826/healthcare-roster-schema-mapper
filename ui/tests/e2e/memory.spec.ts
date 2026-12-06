@@ -39,7 +39,7 @@ test('Tier 1 apply/save, exact Tier 0, similar Tier 2, and manual override retai
   const context = `MEDICAID_TX_R${token}_Example`;
   const source = await upload(request, names, context);
   await open(page, source.file.source_file_id);
-  await mappingRow(page).getByLabel('Canonical A', { exact: true }).selectOption(canonical);
+  await mappingRow(page).getByLabel('Standard column A', { exact: true }).selectOption(canonical);
   await mappingRow(page).getByLabel('LOB A', { exact: true }).selectOption(lob);
   await mappingRow(page).getByRole('button', { name: 'Approve A', exact: true }).click();
   await save(page, source.scope);
@@ -56,7 +56,7 @@ test('Tier 1 apply/save, exact Tier 0, similar Tier 2, and manual override retai
   expect(saved.provenance_json.memory_entry_ids.length).toBeGreaterThan(0);
   await mkdir(path.resolve('../.local/cr001-tests/legacy/phase-6'), { recursive: true });
   await page.getByRole('region', { name: 'Mapping memory suggestions' }).screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-6/tier-1.png') });
-  await mappingRow(page).getByLabel('Canonical A', { exact: true }).selectOption(other); await save(page, same.scope);
+  await mappingRow(page).getByLabel('Standard column A', { exact: true }).selectOption(other); await save(page, same.scope);
   saved = (await (await request.get(same.scope + '/mapping')).json()).decisions[0];
   expect(saved.tier_used).toBe('manual'); expect(Object.keys(saved.provenance_json)).toEqual(['governance']);
   const exact = await upload(request, names);
@@ -78,7 +78,7 @@ test('manual staging is approved in Tier 3 Review before runtime reuse; rejectio
   const stagedRow = (name: string) => panel.getByRole('row').filter({ has: page.getByRole('cell', { name, exact: true }) });
   await panel.getByText('Stage a manual registry candidate', { exact: true }).click();
   await panel.getByLabel('Staging header', { exact: true }).fill(header);
-  await panel.getByLabel('Staging canonical', { exact: true }).selectOption(canonical);
+  await panel.getByLabel('Staging standard column', { exact: true }).selectOption(canonical);
   await panel.getByLabel('Staging LOB target', { exact: true }).selectOption(lob);
   await panel.getByLabel('Staging reasoning summary', { exact: true }).fill('Manually curated synthetic knowledge.');
   const created = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/api/tier3/staging') && response.request().method() === 'POST');

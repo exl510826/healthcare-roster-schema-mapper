@@ -26,8 +26,8 @@ test('named and numbered vectors, manual selection, approval and concrete export
   for (const [letter, name] of [['A', 'Specialty_1'], ['B', 'Specialty_2'], ['C', 'Specialty_3'], ['D', 'Provider_language_1'], ['E', 'Provider_language_2'], ['F', 'Provider_language_42']]) {
     await expect(page.getByRole('combobox', { name: `LOB ${letter}`, exact: true }).locator('option:checked')).toHaveText(name);
   }
-  await page.getByRole('combobox', { name: 'Canonical B', exact: true }).selectOption('NO_VALID_MAPPING');
-  await page.getByRole('combobox', { name: 'Canonical B', exact: true }).selectOption('medicaid.v2.provider_specialty');
+  await page.getByRole('combobox', { name: 'Standard column B', exact: true }).selectOption('NO_VALID_MAPPING');
+  await page.getByRole('combobox', { name: 'Standard column B', exact: true }).selectOption('medicaid.v2.provider_specialty');
   await expect(page.getByRole('combobox', { name: 'LOB B', exact: true }).locator('option:checked')).toHaveText('Specialty_2');
   await page.getByRole('button', { name: 'Save Draft', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Approve File Mapping', exact: true })).toBeEnabled();

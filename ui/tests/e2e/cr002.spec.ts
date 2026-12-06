@@ -33,7 +33,7 @@ async function finished(page: Page) {
 async function manualReview(page: Page, count = 3) {
   for (let i = 0; i < count; i++) {
     const letter = String.fromCharCode(65 + i);
-    await page.getByRole('combobox', { name: `Canonical ${letter}`, exact: true }).selectOption(i === 0 ? 'medicaid.v1.provider_npi' : 'NO_VALID_MAPPING');
+    await page.getByRole('combobox', { name: `Standard column ${letter}`, exact: true }).selectOption(i === 0 ? 'medicaid.v1.provider_npi' : 'NO_VALID_MAPPING');
   }
   await page.getByRole('button', { name: 'Save Draft', exact: true }).click();
   await expect(page.getByText('Draft saved. No approval has been recorded.')).toBeVisible();
@@ -106,7 +106,7 @@ test('J3: bulk job, editable eight-column grid, whole-sheet approval and phase e
   const before = await (await request.get('/api/cr001/evidence')).json();
   await page.goto(hash(data.file.source_file_id, data.sheet));
   await finished(page);
-  await expect(page.locator('.mapping-table thead th')).toHaveText(['Select', 'Raw Col', 'Standardized Col', 'Top-K Candidates', 'LOB Target', 'Tier Used', 'Reasoning', 'Status']);
+  await expect(page.locator('.mapping-table thead th')).toHaveText(['Select', 'Raw Col', 'Standard Column', 'Top-K Candidates', 'LOB Target', 'Tier Used', 'Reasoning', 'Status']);
   expect(await page.getByRole('row', { name: /^Mapping column / }).count()).toBe(3);
   expect(await page.getByRole('button', { name: /^Approve [A-Z]$/ }).count()).toBe(0);
   const run = new URLSearchParams(page.url().split('?')[1]).get('run')!;
@@ -137,7 +137,7 @@ test('J4: approved history edit creates M2 and leaves M1 export unchanged', asyn
   page.once('dialog', d => d.accept());
   await page.getByRole('button', { name: 'Edit Mapping', exact: true }).click();
   await expect(page.getByText(/H1 \/ M2/)).toBeVisible();
-  await page.getByRole('combobox', { name: 'Canonical A', exact: true }).selectOption('NO_VALID_MAPPING');
+  await page.getByRole('combobox', { name: 'Standard column A', exact: true }).selectOption('NO_VALID_MAPPING');
   await page.getByRole('button', { name: 'Save Draft', exact: true }).click(); await approve(page);
   expect(await (await request.get(`/api/sheet-runs/${run1}/export`)).json()).toEqual(original);
   await page.screenshot({ path: '../.local/cr002-tests/G-approved-metrics.png', fullPage: true });
@@ -168,6 +168,6 @@ test('J6: reopening a run after refresh reuses its results and keeps unresolved 
   expect((await (await request.get('/api/cr001/evidence')).json()).models).toEqual(counters);
   const run = new URLSearchParams(first.split('?')[1]).get('run')!;
   expect((await request.get(`/api/sheet-runs/${run}/export`)).status()).toBe(409);
-  await page.getByRole('combobox', { name: 'Canonical A', exact: true }).selectOption('NO_VALID_MAPPING');
+  await page.getByRole('combobox', { name: 'Standard column A', exact: true }).selectOption('NO_VALID_MAPPING');
   await expect(page.getByRole('button', { name: 'Save Draft', exact: true })).toBeEnabled();
 });

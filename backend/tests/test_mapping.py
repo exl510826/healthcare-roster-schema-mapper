@@ -38,7 +38,7 @@ def test_complete_mapping_valid(status):
     [
         ({"standardized_col_id": None}, "Choose both"),
         ({"lob_target_id": None}, "Choose both"),
-        ({"standardized_col_id": "missing"}, "canonical column"),
+        ({"standardized_col_id": "missing"}, "standard column"),
         ({"lob_target_id": "inactive"}, "LOB target"),
         ({"source_header_id": str(uuid4())}, "does not belong"),
     ],
@@ -52,7 +52,7 @@ def test_no_mapping_requires_null_ids():
     value = request("no_mapping", standardized_col_id=None, lob_target_id=None)
     assert validate_mapping_decision(value, {HEADER}, set(), set()) == value
     for field in ("standardized_col_id", "lob_target_id"):
-        with pytest.raises(ValueError, match="null"):
+        with pytest.raises(ValueError, match="Clear the standard column and LOB target"):
             validate_mapping_decision({**value, field: "unexpected"}, {HEADER}, set(), set())
 
 

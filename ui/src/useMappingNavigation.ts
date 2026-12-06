@@ -17,10 +17,15 @@ export default function useMappingNavigation() {
   const resetOnReload = useRef(navigation?.type === 'reload');
   const [route, setRoute] = useState(() => readRoute(resetOnReload.current ? '#workspace' : window.location.hash));
   const dirty = useRef(false);
+  const navigationLocked = useRef(false);
   const acceptedUrl = useRef(window.location.href);
   const onDirtyChange = useCallback((next: boolean) => {
     dirty.current = next;
     if (next) acceptedUrl.current = window.location.href;
+  }, []);
+  const onNavigationLock = useCallback((locked: boolean) => {
+    if (locked && !navigationLocked.current) acceptedUrl.current = window.location.href;
+    navigationLocked.current = locked;
   }, []);
   useEffect(() => {
     if (resetOnReload.current) {
@@ -28,7 +33,7 @@ export default function useMappingNavigation() {
       acceptedUrl.current = window.location.href;
       resetOnReload.current = false;
     }
-    const confirm = () => !dirty.current || window.confirm('Discard unsaved edits and leave this workspace?');
+    const confirm = () => !navigationLocked.current && (!dirty.current || window.confirm('Discard unsaved edits and leave this workspace?'));
     const click = (event: MouseEvent) => {
       const anchor = event.target instanceof Element ? event.target.closest('a') : null;
       if (!anchor || anchor.hasAttribute('download') || anchor.target === '_blank'
@@ -46,7 +51,7 @@ export default function useMappingNavigation() {
       setRoute(readRoute());
     };
     const unload = (event: BeforeUnloadEvent) => {
-      if (dirty.current) { event.preventDefault(); event.returnValue = ''; }
+      if (dirty.current || navigationLocked.current) { event.preventDefault(); event.returnValue = ''; }
     };
     document.addEventListener('click', click, true);
     window.addEventListener('hashchange', changed);
@@ -57,5 +62,5 @@ export default function useMappingNavigation() {
       window.removeEventListener('beforeunload', unload);
     };
   }, []);
-  return { route, onDirtyChange };
+  return { route, onDirtyChange, onNavigationLock };
 }

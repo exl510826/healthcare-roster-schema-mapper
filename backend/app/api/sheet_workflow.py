@@ -13,7 +13,7 @@ from typing_extensions import NotRequired, TypedDict
 
 from app.db.audit import append_event
 from app.db.catalogue import rows
-from app.db.source_files import list_source_files
+from app.db.source_files import ROSTER_ID_FILTER, list_source_files
 from app.services.bulk_mapping import (
     approve_run,
     ensure_run,
@@ -26,8 +26,10 @@ from app.services.bulk_mapping import (
 )
 from app.services.model_calls import get_model_calls, model_calls_document
 from app.services.sheet_workflow import (
+    HISTORICAL_MAPPING_RUN,
     change_headers,
     encode,
+    roster_counts,
     sheet_card,
     sheet_cards,
     sheet_context,
@@ -192,12 +194,28 @@ def create_sheet_workflow_router(
         output_schema_id: str | None = None,
         offset: int = Query(0, ge=0),
         limit: int = Query(50, ge=1, le=100),
+        roster_id: str = Query("", max_length=80),
+        roster_id_exact: bool = False,
     ):
         with factory() as connection:
             files = list_source_files(
-                connection, output_schema_id, offset, limit, include_sheets=True
+                connection,
+                output_schema_id,
+                offset,
+                limit,
+                include_sheets=True,
+                roster_id=roster_id.strip(),
+                roster_id_exact=roster_id_exact,
             )
             return {"cards": sheet_cards(connection, files), "has_more": len(files) == limit}
+
+    @router.get("/sheet-roster-counts")
+    def roster_facets(
+        view: Literal["headers", "mapping", "lifecycle", "header-history", "mapping-history"],
+        output_schema_id: str | None = None,
+    ):
+        with factory() as connection:
+            return roster_counts(connection, view, output_schema_id)
 
     path = "/files/{file_id}/sheets/{sheet_id}/workflow"
 
@@ -274,33 +292,41 @@ def create_sheet_workflow_router(
 
     @router.get("/sheet-runs")
     def history(
-        offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100), historical: bool = False
+        offset: int = Query(0, ge=0),
+        limit: int = Query(50, ge=1, le=100),
+        historical: bool = False,
+        roster_id: str = Query("", max_length=80),
+        roster_id_exact: bool = False,
     ):
+        roster = roster_id.strip()
         with factory() as connection:
             found = rows(
                 connection,
-                "SELECT r.run_id,f.source_file_id,f.original_filename,s.sheet_name "
+                "SELECT r.run_id,f.source_file_id,f.original_filename,s.sheet_name,f.roster_id "
                 "FROM agent_mapper.sheet_mapping_runs r "
                 "JOIN agent_mapper.source_sheets s ON s.source_sheet_id=r.source_sheet_id "
                 "JOIN agent_mapper.source_files f ON f.source_file_id=s.source_file_id "
-                "WHERE f.archived=0 AND (?=0 OR r.status IN ('approved','failed') OR "
-                "(r.status='draft' AND (r.extraction_revision<>s.current_extraction_revision OR "
-                "EXISTS (SELECT 1 FROM agent_mapper.sheet_mapping_runs newer "
-                "WHERE newer.source_sheet_id=r.source_sheet_id "
-                "AND newer.extraction_revision=r.extraction_revision "
-                "AND newer.mapping_revision>r.mapping_revision)))) "
+                f"WHERE f.archived=0 AND {ROSTER_ID_FILTER} "
+                f"AND (?=0 OR {HISTORICAL_MAPPING_RUN}) "
                 "ORDER BY r.created_at DESC,r.run_id "
                 "OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
+                roster,
+                int(roster_id_exact),
+                roster,
+                roster,
                 int(historical),
                 offset,
                 limit,
             )
             return [
                 {
-                    **public_run(get_run(connection, str(item["run_id"]).lower())),
+                    **public_run(
+                        get_run(connection, str(item["run_id"]).lower(), include_activity=True)
+                    ),
                     "filename": item["original_filename"],
                     "sheet_name": item["sheet_name"],
                     "file_id": str(item["source_file_id"]).lower(),
+                    "roster_id": item["roster_id"],
                 }
                 for item in found
             ]
@@ -328,7 +354,7 @@ def create_sheet_workflow_router(
     @router.get("/sheet-runs/{run_id}")
     def result(run_id: UUID):
         with factory() as connection:
-            return public_run(get_run(connection, str(run_id)))
+            return public_run(get_run(connection, str(run_id), include_activity=True))
 
     @router.get("/sheet-runs/{run_id}/model-calls")
     def model_calls(run_id: UUID, provider: Literal["jev", "qwen"], response: Response):
