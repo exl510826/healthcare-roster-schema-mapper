@@ -27,7 +27,7 @@ export function approvalReadiness({ run, rows, headers, canonicalNames, checks, 
     for (const row of rows) {
       if (row.error) add(row.source_header_id, row.error + ' Choose a reviewed mapping or NO_VALID_MAPPING, then Save Draft.');
       const resolved = ['draft', 'approved', 'no_mapping'].includes(row.status) && (row.standardized_col_id || row.decision_kind === 'no_mapping');
-      if (!resolved) add(row.source_header_id, 'Choose a canonical or NO_VALID_MAPPING, then Save Draft.');
+      if (!resolved) add(row.source_header_id, 'Choose a standard column or NO_VALID_MAPPING, then Save Draft.');
     }
     if (run.metrics.unresolved > 0 && !dirty) messages.push(`${run.metrics.unresolved} column(s) still need a reviewed decision.`);
   }

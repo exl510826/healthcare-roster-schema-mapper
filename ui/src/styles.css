@@ -246,7 +246,8 @@ h1 { font-size: clamp(32px, 3.3vw, 48px); line-height: 1.12; letter-spacing: -.0
 .catalogue-management-table td:first-child { min-width: 230px; }
 .catalogue-management-table td:last-child { min-width: 180px; }
 .catalogue-management-table td:nth-child(2) { min-width: 95px; }
-.catalogue-management-table td:nth-child(5) { white-space: nowrap; }
+.catalogue-management-table:not(.standard-target-table) td:nth-child(5),
+.standard-target-table td:nth-child(6) { white-space: nowrap; }
 @media (max-width: 700px) { .catalogue-form-grid { grid-template-columns: minmax(0, 1fr); } }
 .history-filters { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 1rem; align-items: end; }
 .history-filters input, .history-filters select { margin-top: .4rem; }
@@ -280,7 +281,6 @@ h1 { font-size: clamp(32px, 3.3vw, 48px); line-height: 1.12; letter-spacing: -.0
 .process-step > p { max-width: 48ch; margin-inline: auto; margin-bottom: 1rem; font-size: .875rem; line-height: 1.55; }
 .process-step .form-select { width: min(100%, 28rem); margin-inline: auto; }
 .process-step .alert { overflow-wrap: anywhere; }
-.lifecycle-search label { width: min(100%, 28rem); }
 .process-step-arrow { justify-self: center; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 1px solid var(--accent-border); border-radius: 50%; background: var(--accent-surface); color: var(--accent-ink); font-size: 1.45rem; line-height: 1; }
 .upload-picker { position: relative; }
 .upload-picker:focus-within { outline: 3px solid var(--focus); outline-offset: 3px; }
@@ -289,6 +289,9 @@ h1 { font-size: clamp(32px, 3.3vw, 48px); line-height: 1.12; letter-spacing: -.0
 .roster-cards { display:grid; gap:1rem; }
 .roster-card { padding:1.5rem; border:1px solid var(--border); border-radius:.7rem; background:#fff; }
 .roster-card h3, .roster-card h2 { font-size:1.05rem; overflow-wrap:anywhere; line-height:1.6; }
+.roster-card-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.4rem 1rem; margin-bottom:.65rem; }
+.roster-card-heading h2 { min-width:0; }
+.roster-id-badge { max-width:100%; overflow-wrap:anywhere; padding:.2rem .65rem; border:1px solid var(--border); border-radius:.5rem; background:var(--surface-subtle); color:var(--ink); font-size:.875rem; }
 .roster-card p { overflow-wrap:anywhere; margin-top:.7rem; }
 .workspace-actions { display:flex; gap:.8rem; align-items:center; flex-wrap:wrap; margin-top:1rem; }
 .extraction-status { display:inline-flex; padding:.35rem .7rem; border-radius:.4rem; font-weight:600; }
@@ -333,6 +336,15 @@ main, .note-card, .roster-card, .mapping-filters > *, .file-summary > *, .panel-
 .metric-filter { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: .25rem; min-width: 0; min-height: 5.6rem; padding: 1rem; color: inherit; text-align: left; overflow-wrap: anywhere; }
 .metric-filter:hover { border-color: var(--accent-border); background: var(--accent-surface); }
 .metric-filter[aria-pressed="true"] { border-color: var(--exl-orange); background: var(--accent-surface); box-shadow: inset 0 -3px var(--exl-orange); }
+.roster-filter-card[data-active="true"] { border-color:var(--exl-orange); background:var(--accent-surface); }
+.roster-filter-picker { position:relative; min-width:0; }
+.roster-filter-card { cursor:pointer; height:100%; padding-right:2rem; list-style:none; }
+.roster-filter-card::-webkit-details-marker { display:none; }
+.roster-filter-card::after { content:''; position:absolute; right:1rem; top:1.25rem; width:.48rem; height:.48rem; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); }
+.roster-filter-picker[open] .roster-filter-card::after { transform:rotate(225deg); }
+.roster-filter-options { position:absolute; z-index:10; inset-inline-start:0; top:calc(100% + .35rem); width:max(100%, min(17rem, calc(100vw - 3rem))); max-height:19rem; overflow:auto; display:grid; gap:.4rem; background:var(--surface); padding:.65rem; box-shadow:0 .5rem 1rem #2026311a; }
+.roster-filter-options button { overflow-wrap:anywhere; }
+.roster-filter-options button[aria-pressed="true"] { background:var(--accent-surface); }
 .metric-filter:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .phase-milestones { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; margin-block: 1rem; }
 .phase-milestones li { padding: 1rem; border: 1px solid var(--border); border-radius: .5rem; min-width: 0; }
@@ -353,6 +365,7 @@ main, .note-card, .roster-card, .mapping-filters > *, .file-summary > *, .panel-
 .model-calls-dialog { width: min(1100px, 94vw); max-width: 94vw; max-height: 90dvh; overflow: auto; border: 1px solid var(--border); border-radius: 14px; padding: clamp(14px, 3vw, 28px); color: inherit; background: var(--surface); }
 .model-calls-dialog::backdrop { background: rgb(32 38 49 / 62%); }
 .catalogue-dialog { width: min(48rem, 94vw); overscroll-behavior: contain; }
+.catalogue-index-dialog { width: min(32rem, 94vw); }
 .model-calls-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
 .model-calls-heading h2 { min-width: 0; overflow-wrap: anywhere; }
 .model-calls-heading button { flex-shrink: 0; }

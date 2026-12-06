@@ -14,7 +14,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn((url: string) => url.endsWith('health')
     ? respond({ status: 'ok', database: 'connected' })
     : String(url).includes('sheet-cards') ? respond({ cards: [], has_more: false })
-    : String(url).includes('sheet-runs') ? respond([])
+    : /sheet-runs|sheet-roster-counts/.test(String(url)) ? respond([])
     : String(url).startsWith('/api/files') ? respond([])
     : /^\/api\/output-schemas(?:\?|$)/.test(String(url)) ? respond([])
     : String(url).includes('output-schemas/') ? respond({ source_lob: 'MEDICAID', version: 1, columns: [] })
@@ -83,20 +83,20 @@ describe('application shell', () => {
   it('shows loading while the catalogue request is pending', () => {
     vi.mocked(fetch).mockImplementation(() => new Promise(() => {}));
     window.location.hash = 'canonical'; render(<App />);
-    expect(screen.getByRole('status')).toHaveTextContent('Loading canonical columns');
+    expect(screen.getByRole('status')).toHaveTextContent('Loading standard columns');
   });
 
   it('shows an empty state rather than a fake catalogue', async () => {
     vi.mocked(fetch).mockImplementation(() => respond([]));
     window.location.hash = 'canonical'; render(<App />);
-    expect(await screen.findByText('No canonical columns yet.')).toBeVisible();
+    expect(await screen.findByText('No standard columns yet.')).toBeVisible();
   });
 
   it('shows database failure and can retry successfully', async () => {
     vi.mocked(fetch).mockImplementation((url) => String(url).endsWith('health')
       ? respond({ status: 'ok', database: 'connected' })
     : String(url).includes('sheet-cards') ? respond({ cards: [], has_more: false })
-    : String(url).includes('sheet-runs') ? respond([])
+    : /sheet-runs|sheet-roster-counts/.test(String(url)) ? respond([])
     : String(url).startsWith('/api/files') ? respond([])
     : String(url).startsWith('/api/output-schemas?') ? respond([])
     : String(url).includes('output-schemas/') ? respond({ source_lob: 'MEDICAID', version: 1, columns: [] })

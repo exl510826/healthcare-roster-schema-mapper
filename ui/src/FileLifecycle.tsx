@@ -4,6 +4,10 @@ import type { SheetCard } from './sheetWorkflowApi';
 import { workspaceLink } from './workspaceRoutes';
 import { sourceLabel } from './BulkMappingReview';
 import MetricFilters from './MetricFilters';
+import SheetSearch, { initialSheetSearch, matchesSheetName, RosterIdFilterCard } from './SheetSearch';
+import type { SheetSearchValue } from './SheetSearch';
+import { HeaderDate, MappingSheetDates } from './SheetDates';
+import RosterCardHeading from './RosterCardHeading';
 
 const metricsOptions = [
   { value: 'all', label: 'Sheets on this page' },
@@ -26,12 +30,15 @@ function matchesStage(card: SheetCard, stage: string) {
 
 export default function FileLifecycle() {
   const [cards, setCards] = useState<SheetCard[]>([]);
-  const [search, setSearch] = useState(''); const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState(initialSheetSearch); const [filter, setFilter] = useState('all');
   const [offset, setOffset] = useState(0); const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(true); const [error, setError] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [metrics, setMetrics] = useState('');
   const refreshCards = useRef<() => void>(() => {});
+  const rosterId = search.field === 'roster_id' ? search.query.trim() : '';
+  const exact = search.field === 'roster_id' && !!search.exact;
+  function changeSearch(value: SheetSearchValue) { setSearch(value); setOffset(0); }
   useEffect(() => {
     const controller = new AbortController();
     let inFlight = false;
@@ -41,7 +48,7 @@ export default function FileLifecycle() {
       inFlight = true;
       setBusy(true);
       try {
-        const result = await listSheetCards(undefined, offset, controller.signal);
+        const result = await listSheetCards(undefined, offset, controller.signal, rosterId, exact);
         if (!controller.signal.aborted) {
           setCards(result.cards); setMore(result.has_more); setLoaded(true); setError('');
         }
@@ -57,19 +64,22 @@ export default function FileLifecycle() {
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 10000);
     window.addEventListener('focus', refresh);
     return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener('focus', refresh); };
-  }, [offset]);
-  const matchingSearch = cards.filter(c => `${c.display_filename} ${c.sheet_name}`.toLowerCase().includes(search.trim().toLowerCase()));
+  }, [offset, rosterId, exact]);
+  const matchingSearch = cards.filter(card => matchesSheetName(search, `${card.display_filename} ${card.parent_filename} ${card.sheet_name}`));
   const visible = matchingSearch.filter(card => matchesStage(card, filter));
   return <>
     <h1>File Lifecycle</h1>
     <p className="page-intro">See what’s done and what to do next, from reviewing column headings to approving the mapping. If a file has several sheets, each sheet has its own status.</p>
-    <MetricFilters label="File progress filters" items={matchingSearch} options={metricsOptions} value={filter} onChange={setFilter} matches={matchesStage} />
-    <div className="lifecycle-search my-4"><label>Search by file or sheet name<input type="search" className="form-control mt-2" value={search} onChange={event => setSearch(event.target.value)} /></label></div>
+    <MetricFilters label="File progress filters" items={matchingSearch} options={metricsOptions} value={filter} onChange={setFilter} matches={matchesStage}
+      leadingFilter={<RosterIdFilterCard value={search} onChange={changeSearch} view="lifecycle" />} />
+    <div className="mapping-filters my-4"><SheetSearch value={search} onChange={changeSearch} /></div>
     <div className="workspace-actions mb-3"><button className="btn btn-outline-primary" disabled={busy} onClick={() => refreshCards.current()}>Refresh status</button></div>
     {busy && !loaded && <p role="status">Loading processing status…</p>}
     {error && <p role="alert" className="alert alert-warning">{loaded && 'Showing the last loaded status. '}{error}</p>}
     <div className="roster-cards">{visible.map(card => <article className="roster-card" key={card.source_sheet_id} aria-label={`Processing sheet ${card.sheet_name}`}>
-      <h2>{card.display_filename}</h2><p className="small">Sheet: {card.sheet_name} · Parent workbook: {card.parent_filename}</p>
+      <RosterCardHeading filename={card.display_filename} rosterId={card.roster_id} />
+      <p className="small">Sheet: {card.sheet_name} · Parent workbook: {card.parent_filename}</p>
+      <div className="mb-3"><HeaderDate card={card} />{card.mapping && <MappingSheetDates mapping={card.mapping} />}</div>
       <ol className="phase-milestones" aria-label="Processing milestones">
         <li className={card.header_status === 'headers_saved' ? 'milestone-done' : card.header_status === 'rejected' ? 'milestone-error' : 'milestone-pending'}><strong>{card.header_status === 'headers_saved' ? '✓ Headers Saved' : card.header_status === 'rejected' ? '✕ Sheet Rejected' : '◷ Headers Pending'}</strong><span>H{card.revision} · {card.header_count} headers{card.header_reuse ? ' · Reused confirmation' : ''}</span></li>
         <li className={card.mapping?.status === 'approved' ? 'milestone-done' : card.mapping?.status === 'failed' ? 'milestone-error' : 'milestone-pending'}><strong>{card.mapping?.status === 'approved' ? card.mapping.approval_mode === 'automatic_tier_0' ? '✓ Auto-approved (Tier 0)' : '✓ Mapping Approved' : card.mapping ? `◷ ${card.mapping.status === 'draft' ? 'Mapping Ready for Review' : card.mapping.status === 'failed' ? 'Mapping Needs Attention' : `Mapping ${card.mapping.status}`}` : card.mapping_enabled ? '◷ Ready for Mapping' : '○ Mapping Locked'}</strong><span>{card.mapping?.metrics ? `${card.mapping.metrics.processed}/${card.mapping.metrics.total} processed · ${card.mapping.metrics.unresolved} unresolved` : card.mapping_enabled ? 'You can start mapping this sheet.' : 'Save the column headings to unlock mapping.'}</span></li>

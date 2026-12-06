@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections import Counter
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -9,8 +10,20 @@ from fastapi.encoders import jsonable_encoder
 
 from app.db.audit import append_event
 from app.db.catalogue import rows
-from app.db.source_files import get_source_file
+from app.db.source_files import SOURCE_HEADER_STATS, get_source_file
 from app.db.source_headers import get_source_headers
+
+MAPPING_COMPLETION_JOIN = """OUTER APPLY (
+    SELECT MAX(a.created_at) AS processed_at FROM agent_mapper.audit_events a
+    WHERE a.operation_id=r.run_id AND a.event_type='mapping_run_completed'
+) completion"""
+
+HISTORICAL_MAPPING_RUN = """(r.status IN ('approved','failed') OR
+    (r.status='draft' AND (r.extraction_revision<>s.current_extraction_revision OR
+        EXISTS (SELECT 1 FROM agent_mapper.sheet_mapping_runs newer
+            WHERE newer.source_sheet_id=r.source_sheet_id
+              AND newer.extraction_revision=r.extraction_revision
+              AND newer.mapping_revision>r.mapping_revision))))"""
 
 
 def encode(value):
@@ -90,12 +103,10 @@ def display_filename(file, sheet, kind):
     )
 
 
-def project_sheet_card(file, sheet, facts):
-    from app.services.bulk_mapping import run_metrics
-
+def header_stage(file_status, sheet, facts):
     revision = sheet.get("current_extraction_revision", 0)
     valid = bool(
-        file.get("status") == "parsed"
+        file_status == "parsed"
         and revision
         and sheet.get("header_count")
         and sheet.get("named_header_count")
@@ -104,6 +115,24 @@ def project_sheet_card(file, sheet, facts):
     )
     rejected = bool(facts.get("rejected"))
     saved = bool(valid and facts.get("confirmed_revision") == revision and not rejected)
+    status = (
+        "rejected"
+        if rejected
+        else "headers_saved"
+        if saved
+        else "extracted_unconfirmed"
+        if valid
+        else "pending"
+    )
+    return status, valid
+
+
+def project_sheet_card(file, sheet, facts):
+    from app.services.bulk_mapping import run_metrics
+
+    revision = sheet.get("current_extraction_revision", 0)
+    header_status, valid = header_stage(file.get("status"), sheet, facts)
+    saved = header_status == "headers_saved"
     kind = facts.get("sheet_type") or inferred_sheet_type(sheet["sheet_name"])
     current_facts = facts.get("extraction_revision") == revision
     reuse = (
@@ -120,6 +149,9 @@ def project_sheet_card(file, sheet, facts):
             "mapping_revision": facts["mapping_revision"],
             "metrics": metrics or run_metrics({"rows": json.loads(facts["run_rows"])}),
             "approved_at": facts["approved_at"],
+            "processed_at": facts.get("processed_at"),
+            "created_at": facts.get("run_created_at"),
+            "updated_at": facts.get("run_updated_at"),
             "approval_mode": (facts["approval_mode"] or "manual")
             if facts["run_status"] == "approved"
             else None,
@@ -133,14 +165,15 @@ def project_sheet_card(file, sheet, facts):
         "sheet_type": kind,
         "sheet_type_required": len(file["sheets"]) > 1 and not kind,
         "source_lob": file.get("source_lob"),
+        "roster_id": file.get("roster_id"),
+        "uploaded_at": file.get("created_at"),
+        "headers_extracted_at": sheet.get("updated_at") if valid else None,
+        "headers_saved_at": facts.get("confirmed_at") if saved else None,
+        "sheet_rejected_at": facts.get("workflow_updated_at")
+        if header_status == "rejected"
+        else None,
         "output_schema_id": file.get("output_schema_id"),
-        "header_status": "rejected"
-        if rejected
-        else "headers_saved"
-        if saved
-        else "extracted_unconfirmed"
-        if valid
-        else "pending",
+        "header_status": header_status,
         "mapping_enabled": saved and (len(file["sheets"]) == 1 or bool(kind)),
         "revision": revision,
         "header_row": sheet["selected_header_row"],
@@ -152,6 +185,63 @@ def project_sheet_card(file, sheet, facts):
     }
 
 
+def roster_counts(connection, view, output_schema_id):
+    if view == "mapping-history":
+        matching = rows(
+            connection,
+            f"""SELECT f.roster_id FROM agent_mapper.sheet_mapping_runs r
+            JOIN agent_mapper.source_sheets s ON s.source_sheet_id=r.source_sheet_id
+            JOIN agent_mapper.source_files f ON f.source_file_id=s.source_file_id
+            WHERE f.archived=0 AND f.roster_id IS NOT NULL
+                AND (? IS NULL OR COALESCE(f.output_schema_id,'')=?)
+                AND {HISTORICAL_MAPPING_RUN}""",
+            output_schema_id,
+            output_schema_id,
+        )
+    else:
+        candidates = rows(
+            connection,
+            f"""SELECT f.roster_id,f.status AS file_status,s.sheet_name,
+                s.current_extraction_revision,
+                COUNT(*) OVER(PARTITION BY s.source_file_id) AS sheet_count,
+                w.confirmed_revision,w.rejected,w.sheet_type,r.run_status,
+                h.header_count,h.named_header_count,h.min_header_revision,h.max_header_revision
+            FROM agent_mapper.source_sheets s
+            JOIN agent_mapper.source_files f ON f.source_file_id=s.source_file_id
+            LEFT JOIN agent_mapper.sheet_workflows w ON w.source_sheet_id=s.source_sheet_id
+            {SOURCE_HEADER_STATS}
+            OUTER APPLY (SELECT TOP(1) status AS run_status FROM agent_mapper.sheet_mapping_runs
+                WHERE source_sheet_id=s.source_sheet_id
+                    AND extraction_revision=s.current_extraction_revision
+                ORDER BY mapping_revision DESC) r
+            WHERE f.archived=0 AND f.roster_id IS NOT NULL
+                AND (? IS NULL OR COALESCE(f.output_schema_id,'')=?)""",
+            output_schema_id,
+            output_schema_id,
+        )
+        matching = []
+        for candidate in candidates:
+            status, _ = header_stage(candidate["file_status"], candidate, candidate)
+            if (
+                view == "lifecycle"
+                or (view == "headers" and status in {"pending", "extracted_unconfirmed"})
+                or (view == "header-history" and status in {"headers_saved", "rejected"})
+                or (
+                    view == "mapping"
+                    and status == "headers_saved"
+                    and candidate["run_status"] != "approved"
+                    and (
+                        candidate["sheet_count"] == 1
+                        or candidate["sheet_type"]
+                        or inferred_sheet_type(candidate["sheet_name"])
+                    )
+                )
+            ):
+                matching.append(candidate)
+    counts = Counter(item["roster_id"].upper() for item in matching if item["roster_id"])
+    return [{"roster_id": roster_id, "count": count} for roster_id, count in sorted(counts.items())]
+
+
 def load_card_facts(connection, file_ids):
     if not file_ids:
         return {}
@@ -160,16 +250,17 @@ def load_card_facts(connection, file_ids):
         connection,
         f"""SELECT s.source_sheet_id,s.current_extraction_revision AS extraction_revision,
         w.confirmed_revision,w.rejected,w.sheet_type,
-        w.rejection_reason,w.state_version,
+        w.rejection_reason,w.state_version,w.updated_at AS workflow_updated_at,h.confirmed_at,
         JSON_QUERY(h.snapshot_json,'$.reused_from') AS reused_from,
         r.run_id,r.run_status,r.mapping_revision,r.approved_at,r.approval_mode,r.approved_metrics,
-        r.run_rows
+        r.run_rows,r.run_created_at,r.run_updated_at,completion.processed_at
         FROM agent_mapper.source_sheets s
         LEFT JOIN agent_mapper.sheet_workflows w ON w.source_sheet_id=s.source_sheet_id
         LEFT JOIN agent_mapper.header_confirmations h ON h.source_sheet_id=s.source_sheet_id
             AND h.extraction_revision=s.current_extraction_revision
         OUTER APPLY (
             SELECT TOP(1) run_id,status AS run_status,mapping_revision,approved_at,
+                created_at AS run_created_at,updated_at AS run_updated_at,
                 JSON_VALUE(approved_snapshot_json,'$.approval_mode') AS approval_mode,
                 JSON_QUERY(approved_snapshot_json,'$.metrics') AS approved_metrics,
                 CASE WHEN NULLIF(JSON_QUERY(approved_snapshot_json,'$.metrics'),'{{}}') IS NULL
@@ -179,6 +270,7 @@ def load_card_facts(connection, file_ids):
                 AND extraction_revision=s.current_extraction_revision
             ORDER BY mapping_revision DESC
         ) r
+        {MAPPING_COMPLETION_JOIN}
         WHERE s.source_file_id IN ({placeholders})""",
         *file_ids,
     )

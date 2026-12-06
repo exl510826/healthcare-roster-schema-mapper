@@ -15,7 +15,7 @@ import { catalogueRequest } from '../src/catalogueApi';
 vi.mock('../src/reasoningApi', () => ({ getLobDefault: vi.fn(), reasonHeader: vi.fn() }));
 vi.mock('../src/policyApi', async importOriginal => ({ ...await importOriginal<typeof import('../src/policyApi')>(), evaluatePolicy: vi.fn() }));
 vi.mock('../src/mappingApi', () => ({ getMapping: vi.fn(), saveMappings: vi.fn(), downloadMappings: vi.fn() }));
-vi.mock('../src/semanticApi', () => ({ retrieveSemantic: vi.fn() }));
+vi.mock('../src/semanticApi', async importOriginal => ({ ...await importOriginal<typeof import('../src/semanticApi')>(), retrieveSemantic: vi.fn() }));
 vi.mock('../src/catalogueApi', () => ({ catalogueRequest: vi.fn() }));
 const column = (id: string) => ({ canonical_id: id, canonical_name: id.toUpperCase(), description: 'Definition', domain: 'Member', data_type: 'string', active: true, is_synthetic: true, default_lob_target_id: 'lob', created_at: '', updated_at: '' });
 const data: MappingData = { headers: ['unresolved', 'memory', 'conflict'].map((name, i) => ({ source_header_id: `h${i}`, source_sheet_id: 'sheet', column_index: i, column_letter: 'ABC'[i], raw_header: name, normalized_header: name, inferred_data_type: 'string', sample_values: [], neighbor_headers: { left: null, right: null } })), decisions: [], canonical_columns: [column('first'), column('other')], lob_targets: [{ lob_target_id: 'lob', lob_target_name: 'Demographics', lob: 'Demographics', entity: null, state: null, active: true, is_synthetic: true, created_at: '', updated_at: '' }] };
@@ -31,9 +31,9 @@ beforeEach(() => {
   vi.mocked(catalogueRequest).mockResolvedValue({ status: 'ready', index_status: 'ready', model_available: true, catalogue_version_number: 19, embedding_model_name: 'qwen3-embedding:0.6b', embedding_model_revision: 'revision', embedding_dimension: 1024, top_k: 5, index: { semantic_index_version_id: 'index', catalogue_version_number: 19 } });
 });
 
-it('places Top-K immediately after Standardized Col and preserves candidate ranking', async () => {
+it('places Top-K immediately after Standard Column and preserves candidate ranking', async () => {
   await mount(); await retrieve();
-  expect(screen.getAllByRole('columnheader').map(element => element.textContent)).toEqual(['Select', 'Raw Col', 'Standardized Col', 'Top-K Candidates', 'LOB Target', 'Tier Used', 'Reasoning', 'Status']);
+  expect(screen.getAllByRole('columnheader').map(element => element.textContent)).toEqual(['Select', 'Raw Col', 'Standard Column', 'Top-K Candidates', 'LOB Target', 'Tier Used', 'Reasoning', 'Status']);
   const chips = row('A').getAllByRole('button').filter(element => element.classList.contains('candidate-chip'));
   expect(chips.map(element => element.textContent)).toEqual(['FIRSTRank 1 · Similarity 0.800', 'OTHERRank 2 · Similarity 0.700']);
   expect(row('B').getByLabelText('No semantic candidates')).toHaveTextContent('—');
@@ -46,7 +46,7 @@ it('candidate #2 selects canonical, marks dirty and selected, and auto-populates
   const chip = row('A').getByRole('button', { name: /OTHER.*Rank 2/ });
   await userEvent.click(chip);
   expect(chip).toHaveAttribute('aria-pressed', 'true'); expect(chip).toHaveTextContent('✓');
-  expect(row('A').getByLabelText('Canonical A', { exact: true })).toHaveValue('other');
+  expect(row('A').getByLabelText('Standard column A', { exact: true })).toHaveValue('other');
   expect(row('A').getByLabelText('LOB A', { exact: true })).toHaveValue('lob');
   expect(screen.getByText('1 unsaved row(s)')).toBeVisible();
   expect(row('A').getByText('Draft', { exact: true })).toBeVisible(); expect(saveMappings).not.toHaveBeenCalled();
@@ -65,7 +65,7 @@ it('NO_VALID_MAPPING is separate, human-selected and drops semantic provenance',
 
 it('manual override clears selected chip and semantic selection intent', async () => {
   await mount(); await retrieve(); await userEvent.click(row('A').getByRole('button', { name: /OTHER.*Rank 2/ }));
-  await userEvent.selectOptions(row('A').getByLabelText('Canonical A', { exact: true }), 'first');
+  await userEvent.selectOptions(row('A').getByLabelText('Standard column A', { exact: true }), 'first');
   expect(row('A').getByRole('button', { name: /OTHER.*Rank 2/ })).toHaveAttribute('aria-pressed', 'false');
   await userEvent.selectOptions(row('A').getByLabelText('LOB A', { exact: true }), 'lob'); await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
   expect(vi.mocked(saveMappings).mock.calls[0][2][0]).not.toHaveProperty('accept_semantic');
@@ -75,11 +75,11 @@ it('loading or retrieval failure keeps manual selections available', async () =>
   vi.mocked(retrieveSemantic).mockRejectedValueOnce(new Error('Semantic retrieval unavailable.'));
   await mount(); await userEvent.click(screen.getByRole('button', { name: 'Retrieve semantic candidates' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Semantic retrieval unavailable.');
-  expect(row('A').getByLabelText('Canonical A', { exact: true })).toBeEnabled();
+  expect(row('A').getByLabelText('Standard column A', { exact: true })).toBeEnabled();
   vi.mocked(retrieveSemantic).mockImplementationOnce(() => new Promise(() => {}));
   await userEvent.click(screen.getByRole('button', { name: 'Retrieve semantic candidates' }));
   expect(screen.getByText('Retrieving local semantic candidates…')).toBeVisible();
-  expect(row('A').getByLabelText('Canonical A', { exact: true })).toBeEnabled();
+  expect(row('A').getByLabelText('Standard column A', { exact: true })).toBeEnabled();
 });
 
 it.each([['ready', 'Ready'], ['stale', 'Stale'], ['building', 'Building'], ['failed', 'Failed'], ['model_unavailable', 'Model Unavailable']])('Settings displays %s', async (status, visible) => {

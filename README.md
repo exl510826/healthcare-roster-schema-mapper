@@ -165,7 +165,9 @@ Rendering NPI,Given Name,Surname,Internal Comment
 
 Use **Process a File** to choose an output format and upload a roster. This page opens when you refresh the browser. Open **Observability → File Lifecycle** to see each sheet’s status and pick up where you left off. **Header History** and **Past Mappings** contain saved results and downloads.
 
-**Standard Columns** lists the fields available for mapping. Use **Add Standard Column** to enter a standard column and its new output field in one dialog. At the bottom of the page, **Import catalogue** offers a sample JSON that links a standard column to its output field. Edit the sample and upload it to add or update both together. **Output format** shows which version new rosters use. Rebuild the semantic index in **System Information** after importing new columns.
+**Standard Columns** lets you choose the output format to edit. Use **Add a line of business** to create a Medicare, Dental, or custom format. Then use **Add Standard Column** to enter its first standard column and LOB target together. For example, add `MEDICARE_PTAN` with the target `PTAN` and the LOB `MEDICARE`. You can also use the sample JSON under **Import catalogue** to add several columns to the selected format. A successful save rebuilds the search index automatically.
+
+The new format appears in **Process a File** once it has an active column mapped to an active target. Select that format when uploading. For example, upload `MEDICARE_TX_R100_ExampleClinic_20261019T090000.csv` using the Medicare format. The mapping grid and AI shortlist use only that format's fields. Each line of business can have one active version, and older uploads keep their original format.
 
 **Tier 3 Review** is where you approve or reject staged entries. Select a status card to switch lists. **Download all staging rows (CSV)** exports pending, approved, and rejected entries across all pages. In **Staging entries → Approved**, choose **Move back to staging** to put an approved entry back in Pending. **System Information** contains service diagnostics, model settings, the review policy, and the semantic index.
 

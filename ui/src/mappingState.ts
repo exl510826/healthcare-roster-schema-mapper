@@ -42,7 +42,7 @@ export function editMappingRow(row: MappingRow, field: 'standardized_col_id' | '
 export function approvalProblem(row: MappingRow): string | null {
   if (row.memory_negative && row.status === 'draft') return null;
   if (row.status === 'no_mapping') return 'NO_VALID_MAPPING is saved as No Mapping and does not need approval.';
-  if (!row.standardized_col_id || !row.lob_target_id) return 'Choose both a standardized column and a LOB target.';
+  if (!row.standardized_col_id || !row.lob_target_id) return 'Choose both a standard column and a LOB target.';
   return null;
 }
 

@@ -62,7 +62,7 @@ function SystemInformation() {
 }
 
 export default function App() {
-  const { route, onDirtyChange } = useMappingNavigation();
+  const { route, onDirtyChange, onNavigationLock } = useMappingNavigation();
   const page = route.page;
   const viewName = navigation.flatMap(group => [...group.links]).find(item => item.id === page)?.name;
   useEffect(() => { document.title = `${viewName} | ${appName}`; document.getElementById('main-content')?.focus(); }, [viewName, route.file, route.sheet]);
@@ -85,7 +85,7 @@ export default function App() {
         {!route.file && page === 'file-lifecycle' && <FileLifecycle />}
         {!route.file && page === 'headers' && <SheetWorkList key="headers" mode="headers" />}
         {!route.file && page === 'mapping' && <SheetWorkList key="mapping" mode="mapping" />}
-        {!route.file && page === 'canonical' && <CatalogueManagement />}
+        {!route.file && page === 'canonical' && <CatalogueManagement onNavigationLock={onNavigationLock} />}
         {!route.file && page === 'settings' && <><h1>{reviewTitle}</h1><MemoryRegistry /></>}
         {!route.file && page === 'system' && <SystemInformation />}
         {!route.file && page === 'history' && <SheetMappingHistory />}

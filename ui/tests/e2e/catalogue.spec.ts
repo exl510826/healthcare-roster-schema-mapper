@@ -21,11 +21,11 @@ test('managed catalogue, LOB targets and historical mappings remain consistent',
   await lobForm.getByRole('button', { name: 'Save LOB target', exact: true }).click();
   await expect(lobForm).not.toBeVisible();
   await expect(page.locator('.catalogue-version')).toContainText(`Version ${before + 1}`);
-  await page.getByRole('button', { name: 'Canonical definitions', exact: true }).click();
-  await page.getByRole('button', { name: 'Add Canonical Column', exact: true }).click();
-  const form = page.getByRole('form', { name: 'Canonical editor' });
-  await form.getByLabel('Canonical ID', { exact: true }).fill(id);
-  await form.getByLabel('Canonical Name', { exact: true }).fill('PHASE4_BROWSER_MEMBER');
+  await page.getByRole('button', { name: 'Standard column definitions', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Standard Column', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Standard column editor' });
+  await form.getByLabel('Standard Column ID', { exact: true }).fill(id);
+  await form.getByLabel('standard_target', { exact: true }).fill('PHASE4_BROWSER_MEMBER');
   await form.getByLabel('Domain', { exact: true }).fill('Member');
   await form.getByLabel('Description', { exact: true }).fill('Synthetic browser acceptance definition');
   await form.getByLabel('Business Definition').fill('A synthetic member attribute for testing.');
@@ -51,7 +51,7 @@ test('managed catalogue, LOB targets and historical mappings remain consistent',
   expect((await request.post(`${scope}/extract`, { data: { header_row: 0 } })).status()).toBe(200);
   await page.goto(`/#workspace?file=${file.source_file_id}`);
   await page.getByRole('link', { name: 'Manual Mapping', exact: true }).click();
-  await page.getByLabel('Canonical A', { exact: true }).selectOption(id);
+  await page.getByLabel('Standard column A', { exact: true }).selectOption(id);
   await page.getByLabel('LOB A', { exact: true }).selectOption(target);
   await page.getByRole('button', { name: 'Save mappings', exact: true }).click();
   await expect(page.getByText('Saved mappings. Edited reviewed mappings are returned to Draft.', { exact: true })).toBeVisible();
@@ -59,11 +59,11 @@ test('managed catalogue, LOB targets and historical mappings remain consistent',
   const saved = (await (await request.get(`${scope}/mapping`)).json()).decisions[0];
   expect(saved.catalogue_version_id).toBe(originalVersion.catalogue_version_id);
 
-  await page.getByRole('link', { name: 'Canonical Columns', exact: true }).click();
+  await page.getByRole('link', { name: 'Standard Columns', exact: true }).click();
   await page.getByLabel('Search catalogue').fill(id);
   await page.getByRole('button', { name: `Edit ${id}`, exact: true }).click();
-  await expect(form.getByLabel('Canonical ID', { exact: true })).toHaveAttribute('readonly', '');
-  await form.getByLabel('Canonical Name', { exact: true }).fill('PHASE4_BROWSER_UPDATED');
+  await expect(form.getByLabel('Standard Column ID', { exact: true })).toHaveAttribute('readonly', '');
+  await form.getByLabel('standard_target', { exact: true }).fill('PHASE4_BROWSER_UPDATED');
   await form.getByRole('button', { name: 'Save canonical', exact: true }).click();
   await expect(form).not.toBeVisible();
   await expect(page.locator('.catalogue-version')).toContainText(`Version ${before + 3}`);
@@ -90,10 +90,10 @@ test('managed catalogue, LOB targets and historical mappings remain consistent',
   await page.screenshot({ path: path.resolve('../.local/cr001-tests/legacy/phase-4/version-history.png'), fullPage: false });
   await page.goto(`/#workspace?file=${file.source_file_id}`);
   await page.getByRole('link', { name: 'Manual Mapping', exact: true }).click();
-  await expect(page.getByLabel('Canonical A', { exact: true })).toHaveValue(id);
-  await expect(page.getByLabel('Canonical A', { exact: true }).locator('option:checked')).toHaveText('PHASE4_BROWSER_MEMBER (inactive)');
+  await expect(page.getByLabel('Standard column A', { exact: true })).toHaveValue(id);
+  await expect(page.getByLabel('Standard column A', { exact: true }).locator('option:checked')).toHaveText('PHASE4_BROWSER_MEMBER (inactive)');
   await expect(page.getByLabel('LOB A', { exact: true }).locator('option:checked')).toHaveText('Phase 4 Browser LOB (inactive)');
-  await expect(page.getByLabel('Canonical B', { exact: true }).locator(`option[value="${id}"]`)).toHaveCount(0);
+  await expect(page.getByLabel('Standard column B', { exact: true }).locator(`option[value="${id}"]`)).toHaveCount(0);
   await expect(page.getByLabel('LOB B', { exact: true }).locator(`option[value="${target}"]`)).toHaveCount(0);
   const historical = (await (await request.get(`${scope}/mapping`)).json()).decisions[0];
   expect(historical.catalogue_version_id).toBe(originalVersion.catalogue_version_id);
@@ -149,7 +149,7 @@ test('catalogue CSV and JSON imports are atomic and downloadable', async ({ page
     }
   }
   expect((await (await request.get('/api/catalogue/version')).json()).version_number).toBe(before + 2);
-  await page.getByRole('button', { name: 'Canonical definitions', exact: true }).click();
+  await page.getByRole('button', { name: 'Standard column definitions', exact: true }).click();
   await page.getByLabel('Search catalogue').fill(id);
   await expect(page.getByText('PHASE4_IMPORTED_EDITED', { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });

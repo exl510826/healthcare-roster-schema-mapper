@@ -46,7 +46,7 @@ it('renders decision summaries, revisions, superseded headers and newest-activit
 it('sends all filters to the backend and resets pagination', async () => {
   await mount();
   const user = userEvent.setup();
-  for (const [name, text] of [['Raw header search', 'Name'], ['Filename filter', 'synthetic'], ['Sheet filter', 'Roster'], ['Canonical ID filter', 'member'], ['LOB target ID filter', 'lob']]) await user.type(screen.getByLabelText(name), text);
+  for (const [name, text] of [['Search by Roster ID', 'R1203'], ['Raw header search', 'Name'], ['Filename filter', 'synthetic'], ['Sheet filter', 'Roster'], ['Standard Column ID filter', 'member'], ['LOB target ID filter', 'lob']]) await user.type(screen.getByLabelText(name), text);
   const approved = within(screen.getByRole('group', { name: 'Decision history filters' })).getByRole('button', { name: 'Approved' });
   expect(approved).toHaveAccessibleDescription('49');
   await user.click(approved);
@@ -55,7 +55,7 @@ it('sends all filters to the backend and resets pagination', async () => {
   const { fireEvent } = await import('@testing-library/react');
   fireEvent.change(screen.getByLabelText('Updated from'), { target: { value: '2026-10-01' } });
   fireEvent.change(screen.getByLabelText('Updated through'), { target: { value: '2026-10-16' } });
-  await waitFor(() => expect(api.getHistory).toHaveBeenLastCalledWith({ raw_header: 'Name', filename: 'synthetic', sheet: 'Roster', status: 'approved', canonical_id: 'member', lob_target_id: 'lob', catalogue_version_id: 'catalogue-8', start_date: '2026-10-01', end_date: '2026-10-16' }, 1, 50, expect.any(AbortSignal)));
+  await waitFor(() => expect(api.getHistory).toHaveBeenLastCalledWith({ roster_id: 'R1203', raw_header: 'Name', filename: 'synthetic', sheet: 'Roster', status: 'approved', canonical_id: 'member', lob_target_id: 'lob', catalogue_version_id: 'catalogue-8', start_date: '2026-10-01', end_date: '2026-10-16' }, 1, 50, expect.any(AbortSignal)));
 });
 
 it('uses server-side pagination and bounded page sizes', async () => {

@@ -14,3 +14,8 @@ export type SemanticResult = { rows: SemanticRow[] };
 export type SemanticIndex = { semantic_index_version_id: string; catalogue_version_id: string; catalogue_version_number?: number; status: string; embedding_model_name: string; embedding_model_revision: string; embedding_dimension: number; canonical_count: number; index_hash: string };
 export type SemanticStatus = { retrieval_method?: string; retrieval_window?: number; rrf_constant?: number; query_mode?: string; status: string; index_status: string; model_available: boolean; catalogue_version_id: string; catalogue_version_number: number; index: SemanticIndex | null; embedding_model_name: string; embedding_model_revision: string; embedding_dimension: number; top_k: number; message: string | null };
 export const retrieveSemantic = (fileId: string, sheetId: string, signal?: AbortSignal) => catalogueRequest<SemanticResult>(extractionUrl(`files/${encodeURIComponent(fileId)}/sheets/${encodeURIComponent(sheetId)}/semantic/retrieve`), { method: 'POST', signal });
+
+export async function rebuildSemanticIndex() {
+  const result = await catalogueRequest<{ status: string; message?: string; status_detail?: string | null }>('semantic/rebuild', { method: 'POST' });
+  if (result?.status !== 'ready') throw new Error(result?.message || result?.status_detail || 'The search index is not ready. Check local Ollama and try again.');
+}

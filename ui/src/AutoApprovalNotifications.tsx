@@ -30,6 +30,7 @@ export default function AutoApprovalNotifications() {
   const [initialDismissed] = useState(loadDismissed);
   const dismissed = useRef(initialDismissed);
   const notice = pending[0];
+  const mappingUrl = notice && `${workspaceLink('mapping', notice.file_id, notice.sheet_id, notice.extraction_revision)}&run=${notice.run_id}`;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -72,7 +73,7 @@ export default function AutoApprovalNotifications() {
     <div className="visually-hidden" aria-live="polite" aria-atomic="true">
       {notice ? `${notice.filename}, ${notice.sheet_name}: auto-approved because all columns reused Tier 0 decisions.` : ''}
     </div>
-    {notice && <div className="toast show">
+    {notice && mappingUrl && <div className="toast show">
       <div className="toast-header text-bg-success">
         <strong className="me-auto">Auto-approved (Tier 0)</strong>
         <button type="button" className="btn-close btn-close-white" aria-label="Dismiss approval notification" onClick={() => dismiss(notice.run_id)} />
@@ -80,8 +81,11 @@ export default function AutoApprovalNotifications() {
       <div className="toast-body">
         <strong>{notice.filename}</strong>
         <p className="mb-2">{notice.sheet_name}: every column reused a previously approved Tier 0 decision.</p>
-        <a className="btn btn-sm btn-outline-success" href={`${workspaceLink('mapping', notice.file_id, notice.sheet_id, notice.extraction_revision)}&run=${notice.run_id}`} onClick={() => dismiss(notice.run_id)}>View approved mapping</a>
-        {pending.length > 1 && <span className="ms-2 small">{pending.length - 1} more</span>}
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <a className="btn btn-sm btn-outline-success" href={mappingUrl} onClick={() => dismiss(notice.run_id)}>View approved mapping</a>
+          <a className="btn btn-sm btn-success" href={`${mappingUrl}&edit=1`} onClick={() => dismiss(notice.run_id)}>Edit Mapping</a>
+          {pending.length > 1 && <span className="small">{pending.length - 1} more</span>}
+        </div>
       </div>
     </div>}
   </section>;

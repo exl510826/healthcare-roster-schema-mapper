@@ -32,10 +32,10 @@ async function reason() { await userEvent.click(screen.getByRole('button', { nam
 it.each(['jev', 'qwen'] as const)('%s recommendation highlights a candidate without changing or saving the mapping', async source => {
   vi.mocked(reasonHeader).mockResolvedValue(recommendation(source)); await mount(); await reason();
   expect(row().getByRole('button', { name: new RegExp(`${source === 'jev' ? 'JEV' : 'QWEN'}.*A.*Rank 1`) })).toHaveTextContent('★');
-  expect(row().getByLabelText('Canonical A', { exact: true })).toHaveValue(''); expect(saveMappings).not.toHaveBeenCalled();
+  expect(row().getByLabelText('Standard column A', { exact: true })).toHaveValue(''); expect(saveMappings).not.toHaveBeenCalled();
   expect(row().getByText('Unmapped', { exact: true })).toBeVisible();
   await userEvent.click(row().getByRole('button', { name: `Accept ${source === 'jev' ? 'JEV' : 'Qwen'} recommendation` }));
-  expect(row().getByLabelText('Canonical A', { exact: true })).toHaveValue('a'); expect(row().getByLabelText('LOB A', { exact: true })).toHaveValue('lob');
+  expect(row().getByLabelText('Standard column A', { exact: true })).toHaveValue('a'); expect(row().getByLabelText('LOB A', { exact: true })).toHaveValue('lob');
   expect(row().getByLabelText('LOB A', { exact: true })).toBeEnabled(); expect(row().getByText('Draft', { exact: true })).toBeVisible();
   expect(screen.getByText('1 unsaved row(s)')).toBeVisible(); expect(saveMappings).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
@@ -44,7 +44,7 @@ it.each(['jev', 'qwen'] as const)('%s recommendation highlights a candidate with
 
 it('manual canonical override refreshes default LOB and carries original signed recommendation', async () => {
   await mount(); await reason(); await userEvent.click(row().getByRole('button', { name: 'Accept JEV recommendation' }));
-  await userEvent.selectOptions(row().getByLabelText('Canonical A', { exact: true }), 'b');
+  await userEvent.selectOptions(row().getByLabelText('Standard column A', { exact: true }), 'b');
   expect(row().getByLabelText('LOB A', { exact: true })).toHaveValue('other-lob'); expect(row().getByText('Manual', { exact: true })).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
   const value = vi.mocked(saveMappings).mock.calls[0][2][0]; expect(value).not.toHaveProperty('accept_ai'); expect(value.recommendation_token).toBe('signed-evidence');
@@ -69,20 +69,20 @@ it('negative recommendation is separate and requires explicit human confirmation
 it('needs-review result keeps all candidates available without preselection', async () => {
   vi.mocked(reasonHeader).mockResolvedValue({ ...recommendation('qwen', 'needs_review'), recommendation_source: 'needs_review' }); await mount(); await reason();
   expect(row().getByText('AI: Needs Review', { exact: true })).toBeVisible(); expect(row().queryByRole('button', { name: /Accept .* recommendation/ })).toBeNull();
-  expect(row().getByLabelText('Canonical A', { exact: true })).toHaveValue(''); await userEvent.click(row().getByRole('button', { name: /B.*Rank 2/ }));
+  expect(row().getByLabelText('Standard column A', { exact: true })).toHaveValue(''); await userEvent.click(row().getByRole('button', { name: /B.*Rank 2/ }));
   expect(row().getByLabelText('LOB A', { exact: true })).toHaveValue('other-lob');
 });
 
 it('AI transport failure leaves manual Top-K selection working', async () => {
   vi.mocked(reasonHeader).mockRejectedValue(new Error('AI unavailable')); await mount(); await userEvent.click(screen.getByRole('button', { name: 'Get AI recommendation' }));
   expect(await screen.findByText('AI unavailable')).toBeVisible(); await userEvent.click(row().getByRole('button', { name: /B.*Rank 2/ }));
-  expect(row().getByLabelText('Canonical A', { exact: true })).toHaveValue('b'); expect(row().getByLabelText('LOB A', { exact: true })).toHaveValue('other-lob');
+  expect(row().getByLabelText('Standard column A', { exact: true })).toHaveValue('b'); expect(row().getByLabelText('LOB A', { exact: true })).toHaveValue('other-lob');
 });
 
 it('missing default warns clearly and still permits an explicit allowed human LOB choice', async () => {
   vi.mocked(getMapping).mockResolvedValue({ ...structuredClone(data), canonical_columns: data.canonical_columns.map(column => ({ ...column, default_lob_target_id: null })) });
   vi.mocked(getLobDefault).mockResolvedValue({ default_lob_target_id: null, allowed_lob_target_ids: ['lob'], lob_default_warning: 'Configure a default or choose an allowed LOB target manually.' });
-  await mount(); await userEvent.selectOptions(row().getByLabelText('Canonical A', { exact: true }), 'a');
+  await mount(); await userEvent.selectOptions(row().getByLabelText('Standard column A', { exact: true }), 'a');
   expect(await screen.findByText('Configure a default or choose an allowed LOB target manually.')).toBeVisible();
   expect(row().getByLabelText('LOB A', { exact: true })).toHaveValue('');
   await userEvent.selectOptions(row().getByLabelText('LOB A', { exact: true }), 'lob');

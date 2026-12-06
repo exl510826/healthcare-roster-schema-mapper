@@ -1,10 +1,11 @@
 import { catalogueRequest } from './catalogueApi';
 
-export type HistoryFilters = { include_archived?: string; raw_header: string; filename: string; sheet: string; status: string; canonical_id: string; lob_target_id: string; catalogue_version_id: string; start_date: string; end_date: string };
-export const emptyHistoryFilters = (): HistoryFilters => ({ raw_header: '', filename: '', sheet: '', status: '', canonical_id: '', lob_target_id: '', catalogue_version_id: '', start_date: '', end_date: '' });
+export type HistoryFilters = { include_archived?: string; raw_header: string; filename: string; sheet: string; roster_id?: string; status: string; canonical_id: string; lob_target_id: string; catalogue_version_id: string; start_date: string; end_date: string };
+export const emptyHistoryFilters = (): HistoryFilters => ({ raw_header: '', filename: '', sheet: '', roster_id: '', status: '', canonical_id: '', lob_target_id: '', catalogue_version_id: '', start_date: '', end_date: '' });
 export type HistoryRecord = {
   mapping_decision_id: string; source_header_id: string; source_file_id: string; source_sheet_id: string;
   original_filename: string; sheet_name: string; raw_header: string; column_letter: string;
+  roster_id?: string | null;
   standardized_col_id: string | null; standardized_col_name: string | null; lob_target_id: string | null; lob_target_name: string | null;
   status: string; revision_number: number; catalogue_version_id: string; catalogue_version_number: number;
   updated_at: string; reviewed_at: string | null; tier_used: string; confidence: number | null;

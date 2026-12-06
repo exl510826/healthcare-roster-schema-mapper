@@ -141,7 +141,7 @@ test('separate phases, batched providers, both stars, dropdowns, reuse, and obse
   await observed.getByRole('link', {name: 'Start Mapping', exact: true}).click(); await finished(page);
   await expect(page.getByText('★ JEV ·', {exact: true}).first()).toBeVisible();
   await expect(page.getByText('★ QWEN ·', {exact: true}).first()).toBeVisible();
-  await expect(page.getByLabel('Search Canonical A', {exact: true})).toBeEnabled();
+  await expect(page.getByLabel('Search Standard column A', {exact: true})).toBeEnabled();
   const after = await evidence(request);
   const jevSizes = after.jev_batches.slice(before.jev_batches.length).map((b: string[]) => b.length);
   expect(jevSizes.reduce((a: number, b: number) => a + b, 0)).toBe(7);
@@ -205,8 +205,8 @@ test('keyword search, routing evidence, selective retry and aligned actions work
   const id = new URLSearchParams(page.url().split('?')[1]).get('run');
   const original = await (await request.get(`/api/sheet-runs/${id}`)).json();
   const positive = page.getByRole('row', {name: 'Mapping column A', exact: true});
-  await positive.getByLabel('Search Canonical A', {exact: true}).fill('identifier');
-  await expect(positive.getByRole('combobox', {name: 'Canonical A', exact: true}).getByRole('option', {name: 'PROVIDER_NPI', exact: true})).toHaveCount(1);
+  await positive.getByLabel('Search Standard column A', {exact: true}).fill('identifier');
+  await expect(positive.getByRole('combobox', {name: 'Standard column A', exact: true}).getByRole('option', {name: 'PROVIDER_NPI', exact: true})).toHaveCount(1);
   const fallback = page.getByRole('row', {name: 'Mapping column D', exact: true});
   await fallback.getByText('Why Qwen was used', {exact: true}).click();
   await expect(fallback).toContainText('JEV chose NEEDS_REVIEW');
@@ -293,7 +293,7 @@ test('a timed-out Qwen column remains reviewable and a later file finishes', asy
 test('approval explains duplicate columns, highlights them and clears after reviewed overrides', async ({page,request}) => {
   const data=await create(request); await confirm(request,data.root);
   await page.goto(`/#history?view=mapping&file=${data.uploaded.source_file_id}&sheet=${data.sheet}&revision=1`); await finished(page);
-  for (const letter of ['A','B','C','D','E','F','G']) await page.getByRole('combobox',{name:`Canonical ${letter}`,exact:true}).selectOption(['A','B'].includes(letter)?'medicaid.v1.provider_npi':'NO_VALID_MAPPING');
+  for (const letter of ['A','B','C','D','E','F','G']) await page.getByRole('combobox',{name:`Standard column ${letter}`,exact:true}).selectOption(['A','B'].includes(letter)?'medicaid.v1.provider_npi':'NO_VALID_MAPPING');
   const readiness=page.getByRole('complementary',{name:'Approval readiness'});
   await expect(readiness).toContainText('Save Draft to check your latest changes');
   await page.getByRole('button',{name:'Save Draft',exact:true}).click();
@@ -342,7 +342,7 @@ test('approval shows validation failure, retry recovers and loading never enable
   const readiness=page.getByRole('complementary',{name:'Approval readiness'});
   const approve=page.getByRole('button',{name:'Approve File Mapping',exact:true});
   await expect(readiness).toContainText('Validation could not finish: Synthetic validation service unavailable.'); await expect(approve).toBeDisabled();
-  for (const letter of ['A','B','C','D','E','F','G']) await page.getByRole('combobox',{name:`Canonical ${letter}`,exact:true}).selectOption('NO_VALID_MAPPING');
+  for (const letter of ['A','B','C','D','E','F','G']) await page.getByRole('combobox',{name:`Standard column ${letter}`,exact:true}).selectOption('NO_VALID_MAPPING');
   await page.getByRole('button',{name:'Save Draft',exact:true}).click();
   await expect(readiness).toContainText('Validation could not finish: Synthetic validation service unavailable.');
   await page.unroute('**/api/sheet-runs/*/validation');

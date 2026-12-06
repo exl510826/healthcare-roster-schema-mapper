@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { uploadRoster } from './ingestionApi';
 import type { SourceFile } from './ingestionApi';
-import { listOutputSchemas, type OutputSchema } from './outputSchemaApi';
+import { listOutputSchemas, outputLabel, preferredOutput, type OutputSchema } from './outputSchemaApi';
 import { workspaceLink } from './workspaceRoutes';
-
-const medicaidDemographics = 'MEDICAID_PROVIDER_DEMOGRAPHICS_V';
 
 export default function ProcessFile() {
   const [schemas, setSchemas] = useState<OutputSchema[] | null>(null);
@@ -17,10 +15,7 @@ export default function ProcessFile() {
   const operation = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const active = schemas?.filter(schema => schema.active);
-  const defaultOutput = active?.filter(schema => schema.output_schema_id.startsWith(medicaidDemographics))
-    .sort((a, b) => b.version - a.version)[0] ?? active?.[0];
-  const output = selected === '' || active?.some(schema => schema.output_schema_id === selected)
-    ? selected ?? '' : defaultOutput?.output_schema_id ?? '';
+  const output = selected === '' ? '' : preferredOutput(active ?? [], selected)?.output_schema_id ?? '';
 
   useEffect(() => () => operation.current?.abort(), []);
   useEffect(() => {
@@ -70,14 +65,14 @@ export default function ProcessFile() {
     <div className="process-steps">
       <section className="note-card process-step" aria-labelledby="output-format-title">
         <h2 id="output-format-title">Choose Output Format</h2>
-        <p id="output-format-help">Choose the set of standard columns you want your file mapped to.</p>
+        <p id="output-format-help">Choose the output format for this file. Mapping uses the standard columns and output fields for that format.</p>
         <select className="form-select" aria-label="Output format" aria-describedby="output-format-help" value={output} disabled={disabled} onChange={event => {
           setSelected(event.target.value);
           window.localStorage.setItem('mapper.output', event.target.value);
         }}>
           <option value="">Legacy catalogue</option>
           {active?.map(schema => <option key={schema.output_schema_id} value={schema.output_schema_id}>
-            {schema.output_schema_id.startsWith(medicaidDemographics) ? `Medicaid Demographics V${schema.version}` : schema.schema_name}
+            {outputLabel(schema)}
           </option>)}
         </select>
         {schemas === null && !loadError && <p className="mt-2 mb-0" role="status">Loading output formats…</p>}

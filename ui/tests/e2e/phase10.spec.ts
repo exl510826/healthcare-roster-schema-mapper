@@ -39,7 +39,7 @@ test.afterAll(async () => { await mkdir(path.resolve('../reports'), { recursive:
 
 test('baseline upload, deterministic targets, individual approval, save, reopen and exports', async ({ page, request }) => {
   const scope = await open(page, 'baseline');
-  await row(page).getByLabel('Canonical A', { exact: true }).selectOption('medicaid.v1.provider_npi');
+  await row(page).getByLabel('Standard column A', { exact: true }).selectOption('medicaid.v1.provider_npi');
   await expect(row(page).getByLabel('LOB A', { exact: true })).toHaveValue('medicaid.v1.NPI');
   await page.getByRole('button', { name: 'Resolve memory', exact: true }).click();
   await page.getByRole('button', { name: 'Apply Memory Suggestions', exact: true }).click();
@@ -94,7 +94,7 @@ test('real local semantic candidates select only canonicals and derive output ta
 
 test('metadata fields require explicit No Mapping and persist null IDs', async ({ page, request }) => {
   const scope = await open(page, 'no_mapping');
-  for (let index = 0; index < 5; index++) await row(page, letter(index)).getByLabel(`Canonical ${letter(index)}`, { exact: true }).selectOption('NO_VALID_MAPPING');
+  for (let index = 0; index < 5; index++) await row(page, letter(index)).getByLabel(`Standard column ${letter(index)}`, { exact: true }).selectOption('NO_VALID_MAPPING');
   const saved = await save(page, request, scope);
   expect(saved).toHaveLength(5); expect(saved.every((item: { status: string; standardized_col_id: string | null; lob_target_id: string | null }) => item.status === 'no_mapping' && item.standardized_col_id === null && item.lob_target_id === null)).toBe(true);
   await capture(page, 'no-mapping');
@@ -105,8 +105,8 @@ test('backend rejects invalid target and UI displays duplicate canonical review'
   const workspace = await (await request.get(scope + '/mapping')).json();
   const invalid = await request.put(scope + '/mapping', { data: { decisions: [{ source_header_id: workspace.headers[0].source_header_id, standardized_col_id: 'medicaid.v1.provider_npi', lob_target_id: 'medicaid.v1.DateOfBirth', status: 'approved', revision_number: 0 }] } });
   expect(invalid.status()).toBe(422);
-  await row(page).getByLabel('Canonical A', { exact: true }).selectOption('medicaid.v1.provider_npi');
-  await row(page, 'B').getByLabel('Canonical B', { exact: true }).selectOption('medicaid.v1.provider_npi');
+  await row(page).getByLabel('Standard column A', { exact: true }).selectOption('medicaid.v1.provider_npi');
+  await row(page, 'B').getByLabel('Standard column B', { exact: true }).selectOption('medicaid.v1.provider_npi');
   await expect(row(page).getByText('Needs Review', { exact: true })).toBeVisible();
   await row(page).getByRole('button', { name: 'Details A', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Policy details' })).toContainText('duplicate_canonical');

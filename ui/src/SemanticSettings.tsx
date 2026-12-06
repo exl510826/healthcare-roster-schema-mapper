@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { catalogueRequest } from './catalogueApi';
 import type { SemanticStatus } from './semanticApi';
+import { rebuildSemanticIndex } from './semanticApi';
 
 const label = (status: string) => ({ ready: 'Ready', stale: 'Stale', building: 'Building', failed: 'Failed', model_unavailable: 'Model Unavailable' }[status] ?? status);
 export default function SemanticSettings() {
@@ -16,7 +17,7 @@ export default function SemanticSettings() {
   }, [attempt]);
   async function rebuild() {
     setBuilding(true); setError('');
-    try { const result = await catalogueRequest<{ status: string; message?: string }>('semantic/rebuild', { method: 'POST' }); if (result.status === 'failed') setError(result.message ?? 'Index rebuild failed. Check local Ollama.'); }
+    try { await rebuildSemanticIndex(); }
     catch (error) { setError(error instanceof Error ? error.message : 'Index rebuild failed.'); }
     finally { setBuilding(false); setAttempt(value => value + 1); }
   }

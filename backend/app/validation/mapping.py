@@ -100,7 +100,7 @@ def validate_mapping_decision(
     canonical, lob = decision["standardized_col_id"], decision["lob_target_id"]
     if decision["status"] == "no_mapping":
         if canonical is not None or lob is not None:
-            raise ValueError("NO_VALID_MAPPING requires both canonical and LOB IDs to be null.")
+            raise ValueError("Clear the standard column and LOB target when choosing NO_VALID_MAPPING.")
         return decision
     if (
         canonical is None
@@ -112,11 +112,11 @@ def validate_mapping_decision(
         return decision
     if canonical is None or lob is None:
         raise ValueError(
-            "Choose both a standardized column and a LOB target before saving or reviewing."
+            "Choose both a standard column and a LOB target before saving or reviewing."
         )
     if canonical not in canonical_ids:
         raise ValueError(
-            "The selected canonical column is missing or inactive. Choose an active column."
+            "The selected standard column is missing or inactive. Choose an active column."
         )
     if lob not in lob_ids:
         raise ValueError("The selected LOB target is missing or inactive. Choose an active target.")

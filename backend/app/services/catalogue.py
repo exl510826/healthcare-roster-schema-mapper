@@ -119,7 +119,7 @@ def validate_record(value, kind="canonical", row=1):
                         "Use 1–80 ASCII letters, digits, dots, underscores, colons or hyphens."
                     )
                 if key == "canonical_id" and item.upper() in {"NO_VALID_MAPPING", "NEEDS_REVIEW"}:
-                    message = "Abstention outcomes cannot be canonical IDs."
+                    message = "Use a standard column ID that is not reserved for an unmapped outcome."
                 if key == "data_type" and item not in DATA_TYPES:
                     message = f"Choose one of: {', '.join(DATA_TYPES)}."
         if message:
@@ -186,7 +186,7 @@ def validate_record(value, kind="canonical", row=1):
                 {
                     "row": row,
                     "field": "aliases",
-                    "message": "Duplicate normalized alias/type for this canonical.",
+                    "message": "This standard column already has that alias and type.",
                 }
             )
         result["alias_records"] = normalized
@@ -243,7 +243,7 @@ def parse_import(content: bytes, format: str):
         else:
             raise ValueError("Choose csv or json.")
         if not isinstance(records, list) or not 1 <= len(records) <= 5000:
-            raise ValueError("Expected 1–5000 canonical records.")
+            raise ValueError("Include between 1 and 5,000 standard columns.")
         if not isinstance(lob_records, list) or len(records) + len(lob_records) > 5000:
             raise ValueError("lob_targets must be an array. The combined limit is 5,000 records.")
     except (ValueError, UnicodeError, csv.Error, RecursionError) as error:

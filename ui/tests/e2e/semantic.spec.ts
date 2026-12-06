@@ -41,10 +41,10 @@ test('real local Top-K candidate #2 selects, stages and saves verified human pro
   const result = await retrieve(page, source.scope);
   expect(result.retrieval_status).toBe('semantic_retrieved'); expect(result.candidates.length).toBe(5);
   const headers = await page.getByRole('region', { name: 'Manual mapping workspace', exact: true }).getByRole('columnheader').allTextContents();
-  expect(headers.indexOf('Top-K Candidates')).toBe(headers.indexOf('Standardized Col') + 1);
+  expect(headers.indexOf('Top-K Candidates')).toBe(headers.indexOf('Standard Column') + 1);
   const chosen = result.candidates[1]; const chip = row(page).locator('.candidate-chip').nth(1);
   await chip.click(); await expect(chip).toHaveAttribute('aria-pressed', 'true'); await expect(chip).toContainText('✓');
-  await expect(row(page).getByLabel('Canonical A', { exact: true })).toHaveValue(chosen.canonical_id);
+  await expect(row(page).getByLabel('Standard column A', { exact: true })).toHaveValue(chosen.canonical_id);
   await expect(row(page).getByLabel('LOB A', { exact: true })).toHaveValue('synthetic.demographics');
   await expect(page.getByText('1 unsaved row(s)', { exact: true })).toBeVisible(); await expect(row(page).getByText('Draft', { exact: true })).toBeVisible();
   expect((await (await request.get(source.scope + '/mapping')).json()).decisions).toEqual([]);
@@ -72,7 +72,7 @@ test('stale index blocks retrieval while manual mapping remains available', asyn
     const source = await upload(request, 'unresolved stale ' + randomUUID()); await open(page, source.file.source_file_id);
     const result = await retrieve(page, source.scope); expect(result.retrieval_status).toBe('semantic_unavailable'); expect(result.candidates).toEqual([]);
     await expect(row(page)).toContainText('Semantic retrieval unavailable.');
-    await row(page).getByLabel('Canonical A', { exact: true }).selectOption('synthetic.member_id'); await row(page).getByLabel('LOB A', { exact: true }).selectOption('synthetic.demographics'); await save(page, source.scope);
+    await row(page).getByLabel('Standard column A', { exact: true }).selectOption('synthetic.member_id'); await row(page).getByLabel('LOB A', { exact: true }).selectOption('synthetic.demographics'); await save(page, source.scope);
     expect(Object.keys((await (await request.get(source.scope + '/mapping')).json()).decisions[0].provenance_json)).toEqual(['governance']);
     await page.getByRole('link', { name: 'System Information', exact: true }).click();
     const settings = page.getByRole('region', { name: 'Semantic retrieval settings', exact: true });
