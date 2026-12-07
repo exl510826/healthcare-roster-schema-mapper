@@ -163,7 +163,7 @@ Rendering NPI,Given Name,Surname,Internal Comment
 5. If the sheet is marked **Auto-approved (Tier 0)**, skip to export. Otherwise, **Save Draft**, enter a reviewer name, and **Approve File Mapping**. If approval is disabled, the explanation beside it identifies what needs attention and highlights affected columns.
 6. Download the approved **Mapping Excel** or **Mapping JSON** report from **Past Mappings**. Reopen it later to inspect the saved decisions and revisions.
 
-Use **Process a File** to choose an output format and upload a roster. This page opens when you refresh the browser. Open **Observability → File Lifecycle** to see each sheet’s status and pick up where you left off. **Header History** and **Past Mappings** contain saved results and downloads.
+Use **Process a File** to choose an output format and upload a roster. Refreshing the browser opens a clean upload workspace. Open **Observability → File Lifecycle** to see each sheet’s status and pick up where you left off. **Header History** and **Past Mappings** contain saved results and downloads.
 
 ### Validate and split workbooks
 

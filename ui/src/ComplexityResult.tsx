@@ -20,7 +20,7 @@ export default function ComplexityResult({ split }: { split: FileSplit }) {
         {run.message && <p className="mb-2" role={run.state === 'failed' ? 'alert' : undefined}>{run.message}</p>}
         {!!output.ready_sheet_names?.length && <div className="text-break mb-2">
           <strong>Eligible sheets ({output.ready_sheet_names.length})</strong>
-          <ul className="mb-0">{output.ready_sheet_names.map(name => <li key={name}>{name}</li>)}</ul>
+          <ul role="list" className="list-unstyled mb-0">{output.ready_sheet_names.map(name => <li key={name}>{name}</li>)}</ul>
         </div>}
         {run.header_version && <p className="small mb-2">
           Layout v{run.header_version} · {run.header_version_status === 'NEW' ? 'New layout' : 'Reused layout'}
@@ -28,7 +28,7 @@ export default function ComplexityResult({ split }: { split: FileSplit }) {
         {run.transformed && <p className="small mb-2">Transformed workbook created</p>}
         {!!run.removed_sheets.length && <div className="mb-2">
           <strong>Removed sheets ({run.removed_sheets.length})</strong>
-          <ul className="mb-0">{run.removed_sheets.map(sheet => <li key={sheet.sheet_name}>{sheet.sheet_name} · {sheet.reason}</li>)}</ul>
+          <ul role="list" className="list-unstyled mb-0">{run.removed_sheets.map(sheet => <li key={sheet.sheet_name}>{sheet.sheet_name} · {sheet.reason}</li>)}</ul>
         </div>}
       </li>;
     })}

@@ -2,38 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import ComplexityResult from './ComplexityResult';
 import FileSplitterResult from './FileSplitterResult';
 import SplitPipelineResults from './SplitPipelineResults';
-import { getSplit, uploadRoster } from './ingestionApi';
-import type { FileSplit, SourceFile } from './ingestionApi';
+import { uploadRoster } from './ingestionApi';
+import type { SourceFile } from './ingestionApi';
 import { listOutputSchemas, outputLabel, preferredOutput, type OutputSchema } from './outputSchemaApi';
 import { workspaceLink } from './workspaceRoutes';
 
-export default function ProcessFile() {
+export default function ProcessFile({ uploaded, setUploaded }: { uploaded: SourceFile | null; setUploaded: (file: SourceFile | null) => void }) {
   const [schemas, setSchemas] = useState<OutputSchema[] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState(() => new URLSearchParams(window.location.hash.split('?')[1] || '').get('output') ?? window.localStorage.getItem('mapper.output'));
   const [progress, setProgress] = useState<number | null>(null);
   const [failure, setFailure] = useState('');
-  const [uploaded, setUploaded] = useState<SourceFile | null>(null);
-  const [restoredSplit, setRestoredSplit] = useState<FileSplit | null>(null);
-  const restore = useRef<AbortController | null>(null);
   const operation = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const active = schemas?.filter(schema => schema.active);
   const output = selected === '' ? '' : preferredOutput(active ?? [], selected)?.output_schema_id ?? '';
-  const split = uploaded?.split ?? restoredSplit;
+  const split = uploaded?.split;
 
   useEffect(() => () => operation.current?.abort(), []);
-  useEffect(() => {
-    const last = window.sessionStorage.getItem('mapper.lastPipelineSplit');
-    if (!last) return;
-    const controller = new AbortController();
-    restore.current = controller;
-    void getSplit(last, controller.signal).then(value => {
-      if (!controller.signal.aborted) setRestoredSplit(value);
-    }).catch(() => {});
-    return () => controller.abort();
-  }, []);
   useEffect(() => {
     const controller = new AbortController();
     setLoadError('');
@@ -49,9 +36,6 @@ export default function ProcessFile() {
     if (!file || operation.current || schemas === null) return;
     setFailure('');
     setUploaded(null);
-    restore.current?.abort();
-    setRestoredSplit(null);
-    window.sessionStorage.removeItem('mapper.lastPipelineSplit');
     if (!file.size || !/\.(xlsx|csv)$/i.test(file.name)) {
       setFailure(!file.size ? `${file.name} is empty. Choose a roster containing headers and data.` : `${file.name} has an unsupported file type. Choose an Excel (.xlsx) or UTF-8 CSV file.`);
       if (input.current) input.current.value = '';
@@ -64,7 +48,6 @@ export default function ProcessFile() {
       const result = await uploadRoster(file, setProgress, controller.signal, output || undefined);
       if (!controller.signal.aborted) {
         window.localStorage.setItem('mapper.output', output);
-        if (result.split?.sheet_pipeline) window.sessionStorage.setItem('mapper.lastPipelineSplit', result.split.split_id);
         setUploaded(result);
       }
     } catch (error) {
@@ -98,7 +81,6 @@ export default function ProcessFile() {
         {schemas === null && !loadError && <p className="mt-2 mb-0" role="status">Loading output formats…</p>}
         {loadError && <div className="alert alert-warning mt-3 mb-0" role="alert">{loadError} <button className="btn btn-outline-primary btn-sm" onClick={() => setAttempt(value => value + 1)}>Try again</button></div>}
       </section>
-      <div className="process-step-arrow" aria-hidden="true">↓</div>
       <section className="note-card process-step" aria-labelledby="select-file-title">
         <h2 id="select-file-title">Select a File to Map</h2>
         <p id="select-file-help">Choose an Excel (.xlsx) or CSV roster. The file splitter runs automatically after upload.</p>
@@ -115,7 +97,6 @@ export default function ProcessFile() {
           </div>
         </div>}
       </section>
-      <div className="process-step-arrow" aria-hidden="true">↓</div>
       <section className="note-card process-step" aria-labelledby="splitter-title" aria-busy={uploading}>
         <h2 id="splitter-title">Validate and Split</h2>
         {failure && <div className="alert alert-danger mb-0" role="alert">{failure}</div>}
@@ -125,7 +106,6 @@ export default function ProcessFile() {
             ? 'Waiting for the splitter to return the workbook count and sheet names…'
             : 'Split workbooks appear here after upload.'}</p>}
       </section>
-      <div className="process-step-arrow" aria-hidden="true">↓</div>
       <section className="note-card process-step" aria-labelledby="complexity-title" aria-busy={uploading}>
         <h2 id="complexity-title">Complexity Processing</h2>
         {split?.outputs.some(item => item.complexity)
@@ -134,10 +114,7 @@ export default function ProcessFile() {
             ? 'Waiting for complexity results. Header review opens for ready files.'
             : 'Files ready for header review appear here.'}</p>}
       </section>
-      {split?.sheet_pipeline && <>
-        <div className="process-step-arrow" aria-hidden="true">↓</div>
-        <SplitPipelineResults key={split.split_id} split={split} />
-      </>}
+      {split?.sheet_pipeline && <SplitPipelineResults key={split.split_id} split={split} />}
     </div>
   </div>;
 }

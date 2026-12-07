@@ -15,14 +15,14 @@ export default function FileSplitterResult({ split }: { split: FileSplit }) {
         </div>}
         <div className="text-break mb-2">
           <strong>Data sheets ({output.sheet_names.length})</strong>
-          <ul className="mb-1">{output.sheet_names.map(name => <li key={name}>{name}</li>)}</ul>
+          <ul role="list" className="list-unstyled mb-1">{output.sheet_names.map(name => <li key={name}>{name}</li>)}</ul>
           {!!split.control_sheets.length && <span>CONTROL sheets retained {split.control_sheets.join(', ')}</span>}
         </div>
       </li>)}
     </ul>
     {split.skipped_sheets.length > 0 && <div>
       <strong>Sheets excluded from mapping ({split.skipped_sheets.length})</strong>
-      <ul className="mb-0 mt-2">
+      <ul role="list" className="list-unstyled mb-0 mt-2">
         {split.skipped_sheets.map(sheet => <li className="text-break" key={sheet.sheet_name}>
           {sheet.sheet_name} · {sheet.reason}
         </li>)}

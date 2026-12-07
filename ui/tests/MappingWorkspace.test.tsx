@@ -1,10 +1,11 @@
 import { render, screen, within, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import FileLifecycle from '../src/FileLifecycle';
 import ProcessFile from '../src/ProcessFile';
 import { listOutputSchemas } from '../src/outputSchemaApi';
-import { uploadRoster } from '../src/ingestionApi';
+import { uploadRoster, type SourceFile } from '../src/ingestionApi';
 import type { SheetCard } from '../src/sheetWorkflowApi';
 import * as workflow from '../src/sheetWorkflowApi';
 vi.mock('../src/sheetWorkflowApi', () => ({ listSheetCards: vi.fn(), listRosterCounts: vi.fn() }));
@@ -73,7 +74,11 @@ it('uploads with the chosen format and links directly to the new roster’s head
     { output_schema_id: 'DENTAL_V1', source_lob: 'DENTAL', schema_name: 'Dental Provider Roster', version: 1, active: true },
   ]);
   vi.mocked(uploadRoster).mockResolvedValue({ source_file_id: 'new-file', original_filename: 'new.csv' } as never);
-  render(<ProcessFile />);
+  function UploadWorkspace() {
+    const [uploaded, setUploaded] = useState<SourceFile | null>(null);
+    return <ProcessFile uploaded={uploaded} setUploaded={setUploaded} />;
+  }
+  render(<UploadWorkspace />);
   const firstStep = screen.getByRole('region', { name: 'Choose Output Format' });
   const secondStep = screen.getByRole('region', { name: 'Select a File to Map' });
   expect(firstStep.compareDocumentPosition(secondStep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

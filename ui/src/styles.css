@@ -281,7 +281,6 @@ h1 { font-size: clamp(32px, 3.3vw, 48px); line-height: 1.12; letter-spacing: -.0
 .process-step > p { max-width: 48ch; margin-inline: auto; margin-bottom: 1rem; font-size: .875rem; line-height: 1.55; }
 .process-step .form-select { width: min(100%, 28rem); margin-inline: auto; }
 .process-step .alert { overflow-wrap: anywhere; }
-.process-step-arrow { justify-self: center; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 1px solid var(--accent-border); border-radius: 50%; background: var(--accent-surface); color: var(--accent-ink); font-size: 1.45rem; line-height: 1; }
 .upload-picker { position: relative; }
 .upload-picker:focus-within { outline: 3px solid var(--focus); outline-offset: 3px; }
 .upload-result { display: grid; gap: .75rem; margin-top: 1.25rem; overflow-wrap: anywhere; }

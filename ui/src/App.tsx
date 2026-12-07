@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { Health } from './api';
 import { useApi } from './useApi';
+import type { SourceFile } from './ingestionApi';
 import ProcessFile from './ProcessFile';
 import FileLifecycle from './FileLifecycle';
 import HeaderDetection from './HeaderDetection';
@@ -63,6 +64,7 @@ function SystemInformation() {
 
 export default function App() {
   const { route, onDirtyChange, onNavigationLock } = useMappingNavigation();
+  const [uploaded, setUploaded] = useState<SourceFile | null>(null);
   const page = route.page;
   const viewName = navigation.flatMap(group => [...group.links]).find(item => item.id === page)?.name;
   useEffect(() => { document.title = `${viewName} | ${appName}`; document.getElementById('main-content')?.focus(); }, [viewName, route.file, route.sheet]);
@@ -81,7 +83,7 @@ export default function App() {
         {route.file && (page === 'mapping'
           ? <ManualMappingPage key={`${route.file}-${route.sheet}-${route.revision}`} fileId={route.file} sheetId={route.sheet} revision={route.revision} runId={route.run} onDirtyChange={onDirtyChange} />
           : <HeaderDetection key={`${route.file}-${route.sheet}`} fileId={route.file} initialSheet={route.sheet} onDirtyChange={onDirtyChange} />)}
-        {!route.file && page === 'workspace' && <ProcessFile />}
+        {!route.file && page === 'workspace' && <ProcessFile uploaded={uploaded} setUploaded={setUploaded} />}
         {!route.file && page === 'file-lifecycle' && <FileLifecycle />}
         {!route.file && page === 'headers' && <SheetWorkList key="headers" mode="headers" />}
         {!route.file && page === 'mapping' && <SheetWorkList key="mapping" mode="mapping" />}

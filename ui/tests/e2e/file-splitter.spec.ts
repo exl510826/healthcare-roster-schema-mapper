@@ -144,4 +144,10 @@ sys.stdout.buffer.write(output.getvalue())
   await page.getByRole('link', { name: 'Process a File', exact: true }).click();
   await expect(sheet('CHANGES')).toContainText('Mapping draft ready', { timeout: 45000 });
   await expect(stage.getByRole('status')).toHaveText('4 of 4 mapping runs complete');
+  await page.reload();
+  await expect(page.getByLabel('Roster file')).toHaveValue('');
+  await expect(page.getByText('Split workbooks appear here after upload.')).toBeVisible();
+  await expect(complexity.getByText('Files ready for header review appear here.')).toBeVisible();
+  await expect(stage).toHaveCount(0);
+  await expect(page.locator('.process-step-arrow')).toHaveCount(0);
 });
