@@ -1,3 +1,4 @@
+import { useManualUpload } from './manualUpload';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
@@ -164,9 +165,9 @@ test('separate phases, batched providers, both stars, dropdowns, reuse, and obse
   await expect(page.getByLabel('Roster file', {exact: true})).toHaveCount(0);
   await page.getByRole('link', {name: 'Process a File', exact: true}).click();
   await page.getByRole('combobox', {name: 'Output format', exact: true}).selectOption(schema);
-  await page.getByLabel('Review all headers before starting mapping').check();
+  await useManualUpload(page);
   await page.getByLabel('Roster file', {exact: true}).setInputFiles(data.payload);
-  await expect(page.getByRole('link', {name: 'Review uploaded headers'})).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Complexity Processing' }).getByText(/1 ready for header review/)).toBeVisible();
   await page.getByRole('link', {name: 'Header History', exact: true}).click();
   const reused = page.getByRole('article').filter({hasText: 'Confirmed headers reused from an identical file'}).filter({has: page.getByRole('heading', {name: data.payload.name, exact: true})});
   await expect(reused).toBeVisible();

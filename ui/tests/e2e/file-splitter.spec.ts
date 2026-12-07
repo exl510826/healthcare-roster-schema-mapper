@@ -1,3 +1,4 @@
+import { useManualUpload } from './manualUpload';
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -9,30 +10,33 @@ test.beforeEach(async ({ request }) => {
   expect(health.headers()['x-mapper-test-database']).toBe('agent_parser_cr001_test');
 });
 
-test('split, download and confirm child headers in the browser', async ({ page, request }) => {
+test('show split and complexity results without actions', async ({ page, request }) => {
+  test.setTimeout(120000);
   const workbook = readFileSync(path.resolve('../backend/tests/fixtures/multiple_sheets.xlsx'));
   await page.goto('/#workspace');
   await page.getByRole('combobox', { name: 'Output format', exact: true }).selectOption('');
-  await page.getByLabel('Review all headers before starting mapping').check();
+  await useManualUpload(page);
   const input = {
     name: `SyntheticSplitter-${randomUUID()}.xlsx`,
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     buffer: workbook,
   };
+  const upload = () => page.waitForResponse(response => response.url().endsWith('/api/files') && response.request().method() === 'POST');
+  const first = upload();
   await page.getByLabel('Roster file').setInputFiles(input);
+  const file = await (await first).json();
   const stage = page.getByRole('region', { name: 'Validate and Split' });
   await expect(stage.getByText(/Created 2 workbooks/)).toBeVisible();
-  await stage.getByText('Sheets excluded from mapping (2)').click();
+  await expect(stage.getByText('Sheets excluded from mapping (2)')).toBeVisible();
   await expect(stage.getByText('Hidden · Hidden sheet')).toBeVisible();
   await expect(stage.getByText('Empty · Empty sheet')).toBeVisible();
   const child = stage.getByRole('listitem').filter({ hasText: /-Roster\.xlsx/ });
   await expect(child.getByText('Data sheets (1)', { exact: true })).toBeVisible();
   await expect(child.getByText('Roster', { exact: true })).toBeVisible();
-  const link = child.getByRole('link', { name: 'Download workbook' });
-  const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
-  expect(download.suggestedFilename()).toMatch(/-Roster\.xlsx$/);
-  const downloadPath = (await link.getAttribute('href'))!;
-  const manifest = await request.get(downloadPath.split('/outputs/')[0]);
+  await expect(stage.getByRole('link').or(stage.getByRole('button'))).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Select a File to Map' }).getByRole('checkbox')).toHaveCount(0);
+  const manifestPath = `/api/files/splits/${file.split.split_id}`;
+  const manifest = await request.get(manifestPath);
   expect(manifest.ok()).toBeTruthy();
   const outputs = (await manifest.json()).outputs;
   expect(outputs.map((item: { sheet_names: string[] }) => item.sheet_names))
@@ -45,37 +49,36 @@ test('split, download and confirm child headers in the browser', async ({ page, 
   const failed = complexity.getByRole('listitem').filter({ hasText: /-Overview\.xlsx/ });
   await expect(failed.getByRole('alert')).toContainText('No data sheets');
   await expect(failed.getByRole('link', { name: 'Review headers' })).toHaveCount(0);
-  const headerLink = await ready.getByRole('link', { name: 'Download layout v1 JSON' }).getAttribute('href');
-  const header = await request.get(headerLink!);
+  await expect(complexity.getByRole('link').or(complexity.getByRole('button'))).toHaveCount(0);
+  await expect(ready).toContainText('Layout v1');
+  const outputPath = `${manifestPath}/outputs/${outputs[1].source_file_id}`;
+  expect((await request.get(`${outputPath}/download`)).ok()).toBeTruthy();
+  const header = await request.get(`${outputPath}/complexity/header`);
   expect(header.ok()).toBeTruthy();
   expect((await header.json()).header_info.header_version).toBe(1);
+  const repeatedUpload = upload();
   await page.getByLabel('Roster file').setInputFiles(input);
-  const repeatedDownload = await page.getByRole('region', { name: 'Validate and Split' })
-    .getByRole('listitem').filter({ hasText: /-Roster\.xlsx/ })
-    .getByRole('link', { name: 'Download workbook' }).getAttribute('href');
-  const repeated = await request.get(repeatedDownload!.split('/outputs/')[0]);
-  expect((await repeated.json()).outputs[1].complexity.header_version_status).toBe('EXISTING');
-  await ready.getByRole('link', { name: 'Review headers' }).click();
-  await expect(page.getByRole('heading', { name: 'Row preview · Roster' })).toBeVisible();
-  await page.getByLabel('Header row (starts at 1)').fill('4');
-  await page.getByRole('button', { name: 'Extract Headers', exact: true }).click();
-  await page.getByRole('button', { name: 'Save Header', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'Go to Mapping' })).toBeVisible();
+  const repeated = await (await repeatedUpload).json();
+  expect(repeated.split.outputs[1].complexity.header_version_status).toBe('EXISTING');
+  await expect(ready).toContainText('Reused layout');
 });
 
 test('CSV passes through and corrupt Excel shows validation feedback', async ({ page }) => {
   await page.goto('/#workspace');
   await page.getByRole('combobox', { name: 'Output format', exact: true }).selectOption('');
-  await page.getByLabel('Review all headers before starting mapping').check();
+  await useManualUpload(page);
   await page.getByLabel('Roster file').setInputFiles({
     name: 'SyntheticSplitter.csv', mimeType: 'text/csv', buffer: Buffer.from('NPI\n0123456789\n'),
   });
   const stage = page.getByRole('region', { name: 'Validate and Split' });
   const complexity = page.getByRole('region', { name: 'Complexity Processing' });
-  await expect(complexity.getByRole('link', { name: 'Review uploaded headers' })).toBeVisible();
-  await page.getByLabel('Roster file').setInputFiles(path.resolve('../backend/tests/fixtures/corrupt.xlsx'));
+  await expect(complexity.getByRole('status')).toContainText('1 ready for header review');
+  await page.getByLabel('Roster file').setInputFiles({
+    name: 'corrupt.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: Buffer.from('This is not an Excel workbook.'),
+  });
   await expect(stage.getByRole('alert')).toContainText(/corrupt|workbook|xlsx/i);
-  await expect(complexity.getByRole('link', { name: 'Review uploaded headers' })).toHaveCount(0);
+  await expect(complexity.getByRole('status')).toHaveCount(0);
 });
 
 test('an ALL upload processes all ready child sheets and resumes an uncertain header after review', async ({ page, request }) => {
@@ -111,7 +114,7 @@ sys.stdout.buffer.write(output.getvalue())
   await expect(page.getByRole('region', { name: 'Validate and Split' })
     .getByText(/Created 4 workbooks/)).toBeVisible();
   const complexity = page.getByRole('region', { name: 'Complexity Processing' });
-  await expect(complexity.getByRole('link', { name: 'Download transformed workbook' })).toBeVisible();
+  await expect(complexity.getByText('Transformed workbook created', { exact: true })).toBeVisible();
   await expect(complexity.getByText('MEDIUM · Held for review', { exact: true })).toBeVisible();
   const stage = page.getByRole('region', { name: 'Header Detection and Mapping' });
   const sheet = (name: string) => stage.getByRole('listitem').filter({

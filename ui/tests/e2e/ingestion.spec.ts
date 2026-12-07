@@ -1,3 +1,4 @@
+import { useManualUpload } from './manualUpload';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 
@@ -6,10 +7,9 @@ const fixture = (name: string) => path.resolve('../backend/tests/fixtures', name
 test('workbook sheets, override, duplicate/blank headers, re-extraction and refresh', async ({ page, request }, testInfo) => {
   await page.goto('/#workspace');
   await page.getByLabel('Output format', { exact: true }).selectOption('');
-  await page.getByLabel('Keep standard workbooks together').check();
-  await page.getByLabel('Review all headers before starting mapping').check();
+  await useManualUpload(page, true);
   await page.getByLabel('Roster file', { exact: true }).setInputFiles(fixture('multiple_sheets.xlsx'));
-  await expect(page.getByRole('link', { name: 'Review uploaded headers' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Complexity Processing' }).getByText(/1 ready for header review/)).toBeVisible();
   await page.getByRole('link', { name: 'Review Headers', exact: true }).click();
   await page.getByRole('article', { name: 'Sheet Roster', exact: true }).filter({ hasText: 'multiple_sheets.xlsx' }).first().getByRole('link', { name: 'Review Sheet Headers', exact: true }).click();
   await expect(page.getByText('multiple_sheets.xlsx', { exact: true })).toBeVisible();
@@ -58,9 +58,11 @@ test('workbook sheets, override, duplicate/blank headers, re-extraction and refr
 test('CSV upload, preview, extraction and malformed-file feedback', async ({ page }, testInfo) => {
   await page.goto('/#workspace');
   await page.getByLabel('Output format', { exact: true }).selectOption('');
-  await page.getByLabel('Review all headers before starting mapping').check();
+  await useManualUpload(page);
+  const upload = page.waitForResponse(response => response.url().endsWith('/api/files') && response.request().method() === 'POST');
   await page.getByLabel('Roster file', { exact: true }).setInputFiles(fixture('simple.csv'));
-  await page.getByRole('link', { name: 'Review uploaded headers' }).click();
+  const file = await (await upload).json();
+  await page.goto(`/#headers?view=headers&file=${file.source_file_id}`);
   await expect(page.getByRole('heading', { name: 'Row preview · CSV' })).toBeVisible();
   await expect(page.getByText('Suggested header: row 1.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Extract Headers', exact: true }).click();

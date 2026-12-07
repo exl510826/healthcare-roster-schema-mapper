@@ -73,7 +73,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export function uploadRoster(file: File, onProgress: (percent: number) => void, signal: AbortSignal, outputSchemaId?: string, splitterMode?: 'auto' | 'keep', manualHeaders = false): Promise<SourceFile> {
+export function uploadRoster(file: File, onProgress: (percent: number) => void, signal: AbortSignal, outputSchemaId?: string): Promise<SourceFile> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const abort = () => xhr.abort();
@@ -93,11 +93,9 @@ export function uploadRoster(file: File, onProgress: (percent: number) => void, 
     const form = new FormData();
     form.append('file', file);
     if (outputSchemaId) form.append('output_schema_id', outputSchemaId);
-    if (splitterMode) {
-      form.append('splitter_mode', splitterMode);
-      form.append('run_complexity', 'true');
-      if (!manualHeaders) form.append('run_sheet_pipeline', 'true');
-    }
+    form.append('splitter_mode', 'auto');
+    form.append('run_complexity', 'true');
+    form.append('run_sheet_pipeline', 'true');
     xhr.send(form);
   });
 }

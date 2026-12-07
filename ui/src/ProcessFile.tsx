@@ -16,8 +16,6 @@ export default function ProcessFile() {
   const [failure, setFailure] = useState('');
   const [uploaded, setUploaded] = useState<SourceFile | null>(null);
   const [restoredSplit, setRestoredSplit] = useState<FileSplit | null>(null);
-  const [keepWorkbook, setKeepWorkbook] = useState(false);
-  const [manualHeaders, setManualHeaders] = useState(false);
   const restore = useRef<AbortController | null>(null);
   const operation = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -63,9 +61,7 @@ export default function ProcessFile() {
     operation.current = controller;
     setProgress(0);
     try {
-      const result = await uploadRoster(
-        file, setProgress, controller.signal, output || undefined, keepWorkbook ? 'keep' : 'auto', manualHeaders,
-      );
+      const result = await uploadRoster(file, setProgress, controller.signal, output || undefined);
       if (!controller.signal.aborted) {
         window.localStorage.setItem('mapper.output', output);
         if (result.split?.sheet_pipeline) window.sessionStorage.setItem('mapper.lastPipelineSplit', result.split.split_id);
@@ -106,14 +102,6 @@ export default function ProcessFile() {
       <section className="note-card process-step" aria-labelledby="select-file-title">
         <h2 id="select-file-title">Select a File to Map</h2>
         <p id="select-file-help">Choose an Excel (.xlsx) or CSV roster. The file splitter runs automatically after upload.</p>
-        <label className="form-check mb-3">
-          <input className="form-check-input" type="checkbox" checked={keepWorkbook} disabled={disabled} onChange={event => setKeepWorkbook(event.target.checked)} />
-          <span className="form-check-label">Keep standard workbooks together</span>
-        </label>
-        <label className="form-check mb-3">
-          <input className="form-check-input" type="checkbox" checked={manualHeaders} disabled={disabled} onChange={event => setManualHeaders(event.target.checked)} />
-          <span className="form-check-label">Review all headers before starting mapping</span>
-        </label>
         <label className={`btn btn-primary upload-picker ${disabled ? 'disabled' : ''}`}>
           Choose file<input ref={input} className="visually-hidden" aria-label="Roster file" aria-describedby="select-file-help" type="file" accept=".xlsx,.csv" disabled={disabled} onChange={event => void upload(event.target.files?.[0])} />
         </label>
@@ -124,7 +112,6 @@ export default function ProcessFile() {
           <span role="status"><strong>{uploaded.original_filename}</strong> uploaded.</span>
           <div className="upload-result-actions">
             <a className="btn btn-primary" href={workspaceLink('headers', uploaded.source_file_id)}>Review uploaded headers</a>
-            <a className="btn btn-outline-primary" href="#file-lifecycle">View File Lifecycle</a>
           </div>
         </div>}
       </section>

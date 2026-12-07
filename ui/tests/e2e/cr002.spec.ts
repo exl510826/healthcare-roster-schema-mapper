@@ -1,3 +1,4 @@
+import { useManualUpload } from './manualUpload';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import path from 'node:path';
@@ -53,10 +54,9 @@ test.beforeAll(async ({ request }) => {
 test('J1: discover every sheet, extract a five-slot draft and explicitly Save Header', async ({ page, request }) => {
   await page.goto('/#workspace');
   await page.getByRole('combobox', { name: 'Output format', exact: true }).selectOption(schema);
-  await page.getByLabel('Keep standard workbooks together').check();
-  await page.getByLabel('Review all headers before starting mapping').check();
+  await useManualUpload(page, true);
   await page.getByLabel('Roster file', { exact: true }).setInputFiles({ name: `CR002_${randomUUID()}.xlsx`, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: readFileSync(multi) });
-  await expect(page.getByRole('link', { name: 'Review uploaded headers' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Complexity Processing' }).getByText(/1 ready for header review/)).toBeVisible();
   await page.getByRole('link', { name: 'Review Headers', exact: true }).click();
   const card = page.getByRole('article', { name: 'Sheet Provider_Demographics' }).first();
   await expect(card.getByText('Manual Mapping', { exact: true })).toHaveCount(0);

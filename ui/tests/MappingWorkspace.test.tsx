@@ -87,7 +87,7 @@ it('uploads with the chosen format and links directly to the new roster’s head
   expect(uploadRoster).not.toHaveBeenCalled();
   await user.upload(screen.getByLabelText('Roster file'), new File(['NPI\n1111111111'], 'new.csv'));
   expect(await screen.findByRole('link', { name: 'Review uploaded headers' })).toHaveAttribute('href', '#headers?view=headers&file=new-file');
-  expect(uploadRoster).toHaveBeenCalledWith(expect.any(File), expect.any(Function), expect.any(AbortSignal), 'MEDICARE_V1', 'auto', false);
-  expect(screen.getByRole('link', { name: 'View File Lifecycle' })).toHaveAttribute('href', '#file-lifecycle');
+  expect(uploadRoster).toHaveBeenCalledWith(expect.any(File), expect.any(Function), expect.any(AbortSignal), 'MEDICARE_V1');
+  expect(screen.queryByRole('link', { name: 'View File Lifecycle' })).not.toBeInTheDocument();
   expect(workflow.listSheetCards).not.toHaveBeenCalled();
 });
