@@ -28,14 +28,15 @@ function TextField({ label, value, onChange, required = false, readOnly = false,
   return <label className="catalogue-field">{label}{multiline ? <textarea {...props} rows={3} /> : <input {...props} ref={inputRef} />}</label>;
 }
 
-function LobFields({ value, onChange, isNew, nameRef, example }: {
-  value: LobInput; onChange: (value: LobInput) => void; isNew: boolean; nameRef?: Ref<HTMLInputElement>;
+function LobFields({ value, onChange, isNew, firstField, example, fixedLob = false }: {
+  value: LobInput; onChange: (value: LobInput) => void; isNew: boolean; firstField?: Ref<HTMLInputElement>;
   example?: Pick<LobInput, 'lob_target_id' | 'lob_target_name' | 'lob'>;
+  fixedLob?: boolean;
 }) {
   return <div className="catalogue-form-grid">
-    <TextField label="LOB Target ID" value={value.lob_target_id} placeholder={example?.lob_target_id} required readOnly={!isNew} onChange={text => onChange({ ...value, lob_target_id: text })} />
-    <TextField label="LOB Target Name" value={value.lob_target_name} placeholder={example?.lob_target_name} required maxLength={120} inputRef={nameRef} onChange={text => onChange({ ...value, lob_target_name: text })} />
-    <TextField label="LOB" value={value.lob} placeholder={example?.lob} required onChange={text => onChange({ ...value, lob: text })} />
+    <TextField label="LOB Target ID" value={value.lob_target_id} placeholder={example?.lob_target_id} required readOnly={!isNew} inputRef={isNew ? firstField : undefined} onChange={text => onChange({ ...value, lob_target_id: text })} />
+    <TextField label="LOB Target Name" value={value.lob_target_name} placeholder={example?.lob_target_name} required maxLength={120} inputRef={isNew ? undefined : firstField} onChange={text => onChange({ ...value, lob_target_name: text })} />
+    <TextField label="LOB" value={value.lob} placeholder={example?.lob} required readOnly={fixedLob} onChange={text => onChange({ ...value, lob: text })} />
     <TextField label="Entity" value={value.entity ?? ''} placeholder={example && 'Provider (optional)'} onChange={text => onChange({ ...value, entity: text })} />
     <TextField label="State" value={value.state ?? ''} placeholder={example && 'TX (optional)'} onChange={text => onChange({ ...value, state: text })} />
   </div>;
@@ -154,29 +155,35 @@ function CanonicalForm({ initial, isNew, lobs, onSave, onCancel, busy, error, ou
   </CatalogueDialog>;
 }
 
-function LobForm({ initial, isNew, onSave, onCancel, busy, error }: {
-  initial: LobInput; isNew: boolean; onSave: (value: LobInput) => void; onCancel: () => void; busy: boolean; error: string;
+function LobForm({ initial, isNew, onSave, onCancel, busy, error, output }: {
+  initial: LobInput; isNew: boolean; onSave: (value: LobInput) => void; onCancel: () => void; busy: boolean; error: string; output?: OutputSchema;
 }) {
   const [value, setValue] = useState(initial);
-  const nameField = useRef<HTMLInputElement>(null);
-  const form = <form className={isNew ? 'note-card mt-4' : undefined} aria-label="LOB target editor" onSubmit={event => { event.preventDefault(); onSave(value); }}>
-    {isNew && <h2>Add LOB Target</h2>}
-    <fieldset disabled={busy}>
-      <LobFields value={value} isNew={isNew} onChange={setValue} nameRef={nameField} />
-      <label className="form-check mt-3">
-        <input type="checkbox" className="form-check-input" checked={value.active} onChange={event => setValue(previous => ({ ...previous, active: event.target.checked }))} />
-        LOB active
-      </label>
-      <div className="catalogue-dialog-actions mt-4">
-        {error && <div className="alert alert-danger catalogue-errors mb-3" role="alert">{error}</div>}
-        <div className="d-flex gap-2 flex-wrap">
-          <button type="submit" className="btn btn-primary">{busy ? 'Saving…' : 'Save LOB target'}</button>
-          <button type="button" className="btn btn-outline-secondary" onClick={onCancel}>Cancel</button>
+  const firstField = useRef<HTMLInputElement>(null);
+  const example = isNew ? {
+    lob_target_id: `${output ? `${output.source_lob.toLowerCase()}.v${output.version}` : 'example'}.directory_reference`,
+    lob_target_name: 'DirectoryReference',
+    lob: output?.source_lob ?? 'MEDICARE',
+  } : undefined;
+  return <CatalogueDialog title={isNew ? 'Add LOB Target' : 'Edit LOB Target'} busy={busy} onCancel={onCancel} firstField={firstField}>
+    <form aria-label="LOB target editor" onSubmit={event => { event.preventDefault(); onSave(value); }}>
+      {isNew && output && <p className="small">Adding to <strong>{outputLabel(output)}</strong></p>}
+      <fieldset disabled={busy}>
+        <LobFields value={value} isNew={isNew} onChange={setValue} firstField={firstField} example={example} fixedLob={!!output} />
+        <label className="form-check mt-3">
+          <input type="checkbox" className="form-check-input" checked={value.active} onChange={event => setValue(previous => ({ ...previous, active: event.target.checked }))} />
+          LOB active
+        </label>
+        <div className="catalogue-dialog-actions mt-4">
+          {error && <div className="alert alert-danger catalogue-errors mb-3" role="alert">{error}</div>}
+          <div className="d-flex gap-2 flex-wrap">
+            <button type="submit" className="btn btn-primary">{busy ? 'Saving…' : 'Save LOB target'}</button>
+            <button type="button" className="btn btn-outline-secondary" onClick={onCancel}>Cancel</button>
+          </div>
         </div>
-      </div>
-    </fieldset>
-  </form>;
-  return isNew ? form : <CatalogueDialog title="Edit LOB Target" busy={busy} onCancel={onCancel} firstField={nameField}>{form}</CatalogueDialog>;
+      </fieldset>
+    </form>
+  </CatalogueDialog>;
 }
 
 type IndexRefresh = { status: 'building' } | { status: 'failed'; error: string };
@@ -369,7 +376,7 @@ export default function CatalogueManagement({ onNavigationLock }: { onNavigation
       {!loading && tab === 'canonical' && <section className="catalogue-panel" aria-label="Standard column catalogue"><div className="panel-heading"><h2>Column definitions</h2><span>{columns.filter(item => item.active).length} active columns</span></div><div className="table-responsive"><table className="table catalogue-management-table standard-target-table align-middle mb-0"><thead><tr>{['Standard Column ID', 'standard_target', 'Domain', 'Data type', 'Aliases / abbreviations', 'Active', 'Actions'].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>{sorted.map(item => <tr key={item.canonical_id}><td><code>{item.canonical_id}</code></td><td><strong className="d-block">{item.canonical_name}</strong><small className="d-block">{item.field_type === 'vector' ? `Vector · ${item.vector_target_template}` : 'Scalar'}</small><span className="column-description">{item.description}</span></td><td>{item.domain}</td><td>{item.data_type}</td><td>{[...(item.aliases ?? []), ...(item.abbreviations ?? [])].join(', ') || '—'}</td><td>{item.active ? 'Active' : 'Inactive'}</td><td><div className="d-flex gap-2 flex-wrap"><button className="btn btn-sm btn-outline-primary" disabled={busy} aria-label={`Edit ${item.canonical_id}`} onClick={() => editColumn(item)}>Edit</button><button className="btn btn-sm btn-outline-secondary" disabled={busy} onClick={() => void changeCatalogue(() => catalogueRequest(`canonical-columns/${encodeURIComponent(item.canonical_id)}/${item.active ? 'deactivate' : 'activate'}`, { method: 'POST' }), 'Standard column activation updated.')} aria-label={`${item.active ? 'Deactivate' : 'Reactivate'} ${item.canonical_id}`}>{item.active ? 'Deactivate' : 'Reactivate'}</button></div></td></tr>)}</tbody></table></div>{!sorted.length && <p className="p-4">{q || domain || type || lob || active !== 'all' ? 'No standard columns match these filters.' : 'No standard columns yet.'}</p>}</section>}
       {tab === 'lob' && !loading && <section className="catalogue-panel"><div className="table-responsive"><table className="table catalogue-management-table align-middle mb-0"><thead><tr>{['LOB Target ID', 'Name', 'LOB', 'Entity', 'State', 'Active', 'Actions'].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>{listedLobs.map(item => <tr key={item.lob_target_id}><td><code>{item.lob_target_id}</code></td><td>{item.lob_target_name}</td><td>{item.lob}</td><td>{item.entity || 'Unspecified'}</td><td>{item.state || 'Unspecified'}</td><td>{item.active ? 'Active' : 'Inactive'}</td><td><button className="btn btn-outline-primary btn-sm" disabled={busy} onClick={() => editLob(item)}>Edit {item.lob_target_id}</button> <button className="btn btn-outline-secondary btn-sm" disabled={busy} onClick={() => void changeCatalogue(() => catalogueRequest(`lob-targets/${encodeURIComponent(item.lob_target_id)}/${item.active ? 'deactivate' : 'activate'}`, { method: 'POST' }), 'LOB target activation updated.')} aria-label={`${item.active ? 'Deactivate' : 'Reactivate'} ${item.lob_target_id}`}>{item.active ? 'Deactivate' : 'Reactivate'}</button></td></tr>)}</tbody></table></div>{!listedLobs.length && <p className="p-4">No LOB targets match.</p>}</section>}
       {canonical && tab === 'canonical' && <CanonicalForm key={`${isNew}-${canonical.canonical_id}`} initial={canonical} isNew={isNew} lobs={lobs} busy={busy} error={editorError} output={activeSchema} onCancel={() => setCanonical(null)} onSave={value => void save(value, 'canonical')} />}
-      {lobEdit && tab === 'lob' && <LobForm key={`${isNew}-${lobEdit.lob_target_id}`} initial={lobEdit} isNew={isNew} busy={busy} error={editorError} onCancel={() => setLobEdit(null)} onSave={value => void save(value, 'lob')} />}
+      {lobEdit && tab === 'lob' && <LobForm key={`${isNew}-${lobEdit.lob_target_id}`} initial={lobEdit} isNew={isNew} busy={busy} error={editorError} output={activeSchema} onCancel={() => setLobEdit(null)} onSave={value => void save(value, 'lob')} />}
     </>}
     {tab === 'versions' && <>
       <MetricFilters label="Catalogue version filters" items={history} options={versionOptions} value={versionFilter} onChange={changeVersionFilter} matches={matchesVersion} />
