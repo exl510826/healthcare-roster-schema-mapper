@@ -1,22 +1,25 @@
 import logging
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 import pyodbc
-from fastapi import APIRouter, Form, HTTPException, Query, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import Field
 from typing_extensions import NotRequired, TypedDict
 
+from app.complexity.store import get_run as get_complexity_run
 from app.db.catalogue import header_detection_labels
 from app.db.diagnostics import database_failure, log_database_error
 from app.db.source_files import get_source_file, insert_source_file, list_source_files
 from app.db.source_headers import get_source_headers, replace_source_headers
 from app.extraction.header_row import detect_header_row
 from app.extraction.headers import extract_headers
+from app.file_splitter.service import download_output, get_split_result, run_splitter
 from app.ingestion_config import IngestionSettings
 from app.parsing.files import delete_stored_file, preview_rows, read_rows, store_upload, stored_path
+from app.services.split_pipeline import pipeline_sheets, process_split
 
 ExtractRequest = TypedDict(
     "ExtractRequest",
@@ -30,7 +33,9 @@ ExtractRequest = TypedDict(
 logger = logging.getLogger(__name__)
 
 
-def create_ingestion_router(connection_factory: Callable, settings: IngestionSettings) -> APIRouter:
+def create_ingestion_router(
+    connection_factory: Callable, settings: IngestionSettings, mapping_worker: Callable
+) -> APIRouter:
     router = APIRouter(prefix="/api/files", tags=["Roster ingestion"])
 
     def file_and_sheet(connection, file_id: str, sheet_id: str | None = None):
@@ -46,7 +51,12 @@ def create_ingestion_router(connection_factory: Callable, settings: IngestionSet
 
     @router.post("", status_code=201)
     def upload(
-        file: UploadFile, output_schema_id: Annotated[str | None, Form(max_length=80)] = None
+        file: UploadFile,
+        tasks: BackgroundTasks,
+        output_schema_id: Annotated[str | None, Form(max_length=80)] = None,
+        splitter_mode: Annotated[Literal["auto", "keep"] | None, Form()] = None,
+        run_complexity: Annotated[bool, Form()] = False,
+        run_sheet_pipeline: Annotated[bool, Form()] = False,
     ):
         metadata = None
         try:
@@ -56,6 +66,24 @@ def create_ingestion_router(connection_factory: Callable, settings: IngestionSet
                 )
             metadata = store_upload(file.file, file.filename or "", settings)
             metadata["output_schema_id"] = output_schema_id
+            if splitter_mode is not None or run_complexity or run_sheet_pipeline:
+                result = run_splitter(
+                    connection_factory,
+                    metadata,
+                    settings,
+                    keep_workbook=splitter_mode == "keep",
+                    run_complexity=run_complexity or run_sheet_pipeline,
+                    run_sheet_pipeline=run_sheet_pipeline,
+                )
+                if result["split"].get("sheet_pipeline"):
+                    tasks.add_task(
+                        process_split,
+                        connection_factory,
+                        mapping_worker,
+                        result["split"]["split_id"],
+                        settings,
+                    )
+                return result
             with connection_factory() as connection:
                 return insert_source_file(connection, metadata)
         except Exception:
@@ -75,6 +103,69 @@ def create_ingestion_router(connection_factory: Callable, settings: IngestionSet
     ):
         with connection_factory() as connection:
             return list_source_files(connection, output_schema_id, offset, limit)
+
+    @router.get("/splits/{split_id}")
+    def split_result(split_id: UUID):
+        with connection_factory() as connection:
+            return get_split_result(connection, str(split_id))
+
+    @router.get("/splits/{split_id}/pipeline")
+    def split_pipeline(split_id: UUID, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        with connection_factory() as connection:
+            return pipeline_sheets(connection, str(split_id))
+
+    @router.post("/splits/{split_id}/pipeline", status_code=202)
+    def resume_split_pipeline(split_id: UUID, tasks: BackgroundTasks):
+        with connection_factory() as connection:
+            manifest = get_split_result(connection, str(split_id))
+        if not manifest.get("sheet_pipeline"):
+            raise HTTPException(409, "Automatic sheet processing is unavailable for this upload.")
+        tasks.add_task(process_split, connection_factory, mapping_worker, str(split_id), settings)
+        return {"status": "accepted"}
+
+    @router.get("/splits/{split_id}/outputs/{file_id}/download")
+    def split_download(split_id: UUID, file_id: UUID):
+        with connection_factory() as connection:
+            token, filename, file_type = download_output(connection, str(split_id), str(file_id))
+        return send_workbook(token, filename, file_type)
+
+    def send_workbook(token, filename, file_type):
+        path = stored_path(settings["storage_dir"], token)
+        if not path.is_file():
+            raise HTTPException(404, "The stored splitter output is missing.")
+        media_type = (
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            if file_type == "xlsx"
+            else "text/csv"
+        )
+        return FileResponse(
+            path, media_type=media_type, filename=filename, headers={"Cache-Control": "no-store"}
+        )
+
+    @router.get("/splits/{split_id}/outputs/{file_id}/complexity/{artifact}")
+    def complexity_download(
+        split_id: UUID,
+        file_id: UUID,
+        artifact: Literal["prepared", "transformed", "header"],
+    ):
+        with connection_factory() as connection:
+            result = get_complexity_run(connection, str(split_id), str(file_id))
+        if artifact == "header" and result["header"]:
+            version = result["result"]["header_version"]
+            return Response(
+                result["header"],
+                media_type="application/json",
+                headers={
+                    "Content-Disposition": f'attachment; filename="header-v{version:03d}.json"',
+                    "Cache-Control": "no-store",
+                },
+            )
+        if artifact == "transformed" and result["transformed"]:
+            return send_workbook(result["transformed"], result["filename"][:-5] + "-T.xlsx", "xlsx")
+        if artifact == "prepared" and result["result"]["state"] == "ready":
+            return send_workbook(result["prepared"], result["filename"], result["file_type"])
+        raise HTTPException(404, "This complexity artifact is unavailable.")
 
     @router.get("/{file_id}")
     def file_details(file_id: UUID):
@@ -133,17 +224,17 @@ def create_ingestion_router(connection_factory: Callable, settings: IngestionSet
             )
         with connection_factory() as connection:
             file, sheet = file_and_sheet(connection, str(file_id), str(sheet_id))
-            rows, truncated = read_rows(file, sheet, settings, settings["max_rows"])
-            detection = detect_header_row(
-                rows, settings["scan_rows"], header_detection_labels(connection)
-            )
-            headers = extract_headers(
-                rows,
-                request["header_row"],
-                str(sheet_id),
-                settings["sample_count"],
-                settings["sample_length"],
-            )
+            labels = header_detection_labels(connection)
+        rows, truncated = read_rows(file, sheet, settings, settings["max_rows"])
+        detection = detect_header_row(rows, settings["scan_rows"], labels)
+        headers = extract_headers(
+            rows,
+            request["header_row"],
+            str(sheet_id),
+            settings["sample_count"],
+            settings["sample_length"],
+        )
+        with connection_factory() as connection:
             persisted = replace_source_headers(
                 connection,
                 str(file_id),

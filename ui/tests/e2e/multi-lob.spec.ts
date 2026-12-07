@@ -58,6 +58,7 @@ test('a new Medicare catalogue can be selected for upload after adding its first
   const uploadFormat = page.getByRole('combobox', { name: 'Output format' });
   await expect(uploadFormat.getByRole('option', { name: medicare.schema_name })).toBeAttached();
   await uploadFormat.selectOption(medicare.output_schema_id);
+  await page.getByLabel('Review all headers before starting mapping').check();
   await page.getByLabel('Roster file').setInputFiles({ name: 'medicare.csv', mimeType: 'text/csv', buffer: Buffer.from('Enrollment Code\n000123\n') });
   await expect(page.getByRole('link', { name: 'Review uploaded headers' })).toBeVisible();
   expect(uploaded).toMatch(/name="output_schema_id"\r?\n\r?\nMEDICARE_V1/);

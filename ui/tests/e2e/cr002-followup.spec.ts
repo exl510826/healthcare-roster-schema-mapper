@@ -164,6 +164,7 @@ test('separate phases, batched providers, both stars, dropdowns, reuse, and obse
   await expect(page.getByLabel('Roster file', {exact: true})).toHaveCount(0);
   await page.getByRole('link', {name: 'Process a File', exact: true}).click();
   await page.getByRole('combobox', {name: 'Output format', exact: true}).selectOption(schema);
+  await page.getByLabel('Review all headers before starting mapping').check();
   await page.getByLabel('Roster file', {exact: true}).setInputFiles(data.payload);
   await expect(page.getByRole('link', {name: 'Review uploaded headers'})).toBeVisible();
   await page.getByRole('link', {name: 'Header History', exact: true}).click();

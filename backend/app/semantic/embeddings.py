@@ -22,10 +22,7 @@ def embed_texts(texts, settings):
 
 def model_health(settings, embed=embed_texts):
     try:
-        embed(
-            ["Healthcare roster canonical column."],
-            {**settings, "timeout": min(settings["timeout"], 30)},
-        )
+        embed(["Healthcare roster canonical column."], settings)
         return True
     except Exception:
         # Provider exceptions can contain the input; never log or expose their text.

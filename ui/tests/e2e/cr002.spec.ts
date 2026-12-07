@@ -53,6 +53,8 @@ test.beforeAll(async ({ request }) => {
 test('J1: discover every sheet, extract a five-slot draft and explicitly Save Header', async ({ page, request }) => {
   await page.goto('/#workspace');
   await page.getByRole('combobox', { name: 'Output format', exact: true }).selectOption(schema);
+  await page.getByLabel('Keep standard workbooks together').check();
+  await page.getByLabel('Review all headers before starting mapping').check();
   await page.getByLabel('Roster file', { exact: true }).setInputFiles({ name: `CR002_${randomUUID()}.xlsx`, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: readFileSync(multi) });
   await expect(page.getByRole('link', { name: 'Review uploaded headers' })).toBeVisible();
   await page.getByRole('link', { name: 'Review Headers', exact: true }).click();

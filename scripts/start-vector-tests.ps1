@@ -3,7 +3,9 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $logs = Join-Path $repoRoot '.local\vector-fields'
 New-Item -ItemType Directory -Path $logs -Force | Out-Null
 foreach ($port in @(8011, 5181)) {
-    if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
+    $listener = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
+        Where-Object { $_.OwningProcess -gt 0 }
+    if ($listener) {
         throw "Vector test port $port is occupied. Refusing to reuse any existing server."
     }
 }

@@ -259,7 +259,9 @@ def test_preview_exposes_evidence_and_preserves_saved_confirmation(monkeypatch, 
     lookup = MagicMock(return_value=["Roster Link Key", "Panel Label"])
     monkeypatch.setattr(ingestion, "header_detection_labels", lookup)
     app = FastAPI()
-    app.include_router(ingestion.create_ingestion_router(MagicMock(), load_ingestion_settings({})))
+    app.include_router(
+        ingestion.create_ingestion_router(MagicMock(), load_ingestion_settings({}), MagicMock())
+    )
     with TestClient(app) as client:
         response = client.get(f"/api/files/{file_id}/sheets/{sheet_id}/preview")
     assert response.status_code == 200

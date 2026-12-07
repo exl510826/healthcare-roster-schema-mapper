@@ -19,6 +19,7 @@ from app.api.upload_limit import limit_upload_body
 from app.config import Settings, load_settings
 from app.db.connection import open_connection
 from app.ingestion_config import IngestionSettings, load_ingestion_settings
+from app.services.bulk_mapping import run_pending
 
 
 def create_app(
@@ -41,7 +42,11 @@ def create_app(
     app.include_router(create_policy_router(connection_factory))
     app.include_router(create_output_schema_router(connection_factory))
     ingestion = ingestion_settings if ingestion_settings is not None else load_ingestion_settings()
-    app.include_router(create_ingestion_router(connection_factory, ingestion))
+    worker = partial(
+        run_pending, connection_factory, embed=semantic_embed, jev=jev_invoke, qwen=qwen_invoke,
+        jev_batch=jev_batch_invoke, qwen_batch=qwen_batch_invoke,
+    )
+    app.include_router(create_ingestion_router(connection_factory, ingestion, worker))
     evidence_secret = token_bytes(32)
     app.include_router(create_mapping_router(connection_factory, semantic_embed, evidence_secret))
     app.include_router(

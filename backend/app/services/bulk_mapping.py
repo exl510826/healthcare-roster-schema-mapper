@@ -5,13 +5,16 @@ import json
 import logging
 import math
 import time
+import traceback
 from collections import Counter
 from uuid import uuid4
 
+import pyodbc
 from fastapi import HTTPException
 
 from app.db.audit import append_event
 from app.db.catalogue import current_version, lock_catalogue, rows
+from app.db.diagnostics import log_database_error
 from app.db.lob_defaults import defaults_for_catalogue
 from app.db.mapping_decisions import get_mapping_workspace, save_mapping_decisions
 from app.db.memory import lock_memory
@@ -195,6 +198,8 @@ def ensure_run(
     expected_run=None,
     retry_headers=None,
     expected_edit_version=None,
+    *,
+    require_manual_approval=False,
 ):
     try:
         sheet_lock(connection, sheet_id)
@@ -302,6 +307,8 @@ def ensure_run(
             "output_schema_id": workspace.get("output_schema_id"),
             "derived_from": previous["run_id"] if previous else None,
             "retry_header_ids": sorted(retry_headers or []),
+            "require_manual_approval": require_manual_approval
+            or bool(previous and previous["config"].get("require_manual_approval")),
         }
         connection.execute(
             "INSERT agent_mapper.sheet_mapping_runs(run_id,source_sheet_id,extraction_revision,"
@@ -365,9 +372,20 @@ def run_pending(factory, run_id, embed=None, jev=None, qwen=None, jev_batch=None
             while current_id:
                 try:
                     _process_run(factory, current_id, embed, jev, qwen, jev_batch, qwen_batch)
-                except Exception:
+                except Exception as error:
                     # Unknown outcomes are never retried automatically, including paid calls.
-                    fail_pending_run(factory, current_id)
+                    message = "Run interrupted. Open the run and retry unresolved columns."
+                    if isinstance(error, pyodbc.Error):
+                        log_database_error(error)
+                        message = "Database interrupted mapping. Retry unresolved columns."
+                    elif isinstance(error, HTTPException) and error.status_code == 409:
+                        message = str(error.detail)
+                    frame = traceback.extract_tb(error.__traceback__)[-1]
+                    logger.warning(
+                        "Mapping run %s interrupted (%s at %s:%d).",
+                        current_id, type(error).__name__, frame.name, frame.lineno,
+                    )
+                    fail_pending_run(factory, current_id, message)
                 # Pair this transaction lock with ensure_run. Release the session lock
                 # BEFORE releasing an empty queue, preventing an enqueue/lost-wakeup race.
                 coordinator.execute(
@@ -397,7 +415,7 @@ def release_inference(connection):
     )
 
 
-def fail_pending_run(factory, run_id):
+def fail_pending_run(factory, run_id, message):
     with factory() as connection:
         run = get_run(connection, run_id)
         if run["status"] in {"queued", "running"}:
@@ -406,7 +424,7 @@ def fail_pending_run(factory, run_id):
                     **r,
                     "processing_status": "done",
                     "status": "needs_review",
-                    "error": "Run interrupted or source changed. Review manually or retry.",
+                    "error": message,
                 }
                 if r["processing_status"] != "done"
                 else r
@@ -778,7 +796,13 @@ def finish_run(factory, run_id, sheet_id, records, mode):
             actor_type="system",
             actor_id=None,
         )
-        if attempt_auto and all_tier0_decisions(records):
+        pipeline_sheet = attempt_auto and connection.execute(
+            "SELECT 1 FROM agent_mapper.split_sheet_pipeline WHERE source_sheet_id=?",
+            sheet_id,
+        ).fetchone()
+        if attempt_auto and not pipeline_sheet and not run["config"].get(
+            "require_manual_approval"
+        ) and all_tier0_decisions(records):
             publish_approval(
                 connection, get_run(connection, run_id), TIER0_APPROVER, automatic=True
             )

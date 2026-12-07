@@ -118,16 +118,23 @@ export default function BulkMappingReview({ fileId, sheetId, revision, runId = '
   useEffect(() => {
     if (!processing || !run || !card) return;
     let cancelled = false;
-    const timer = window.setInterval(() => {
-      void getSheetRun(run.run_id).then(value => {
+    let timer: number;
+    const runId = run.run_id;
+    async function poll() {
+      try {
+        const value = await getSheetRun(runId);
         if (!cancelled) {
           loaded(value);
-          // A queued job may have waited behind another sheet. Ensure is idempotent.
-          if (value.status === 'queued') void ensureSheetRun(card).catch(() => {});
+          if (value.status === 'running' || value.status === 'queued') {
+            timer = window.setTimeout(poll, 2000);
+          }
         }
-      }).catch(e => { if (!cancelled) setError(problem(e)); });
-    }, 1500);
-    return () => { cancelled = true; window.clearInterval(timer); };
+      } catch {
+        if (!cancelled) timer = window.setTimeout(poll, 3000);
+      }
+    }
+    timer = window.setTimeout(poll, 2000);
+    return () => { cancelled = true; window.clearTimeout(timer); };
   }, [processing, run?.run_id, card]);
   useEffect(() => {
     if (!run || processing || stale) return;

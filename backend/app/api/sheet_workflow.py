@@ -2,6 +2,7 @@
 
 import io
 import json
+from functools import partial
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -34,6 +35,7 @@ from app.services.sheet_workflow import (
     sheet_cards,
     sheet_context,
 )
+from app.services.split_pipeline import pipeline_manages_sheet, set_header_state, start_draft
 from app.validation.mapping import RuleOverride
 
 HeaderAction = TypedDict(
@@ -441,9 +443,19 @@ def create_sheet_workflow_router(
         sheet_id: UUID,
         action: Literal["confirm", "reject", "reopen"],
         request: HeaderAction,
+        tasks: BackgroundTasks,
     ):
         with factory() as connection:
-            return change_headers(connection, str(file_id), str(sheet_id), action, request)
+            card = change_headers(connection, str(file_id), str(sheet_id), action, request)
+            if action == "confirm" and pipeline_manages_sheet(connection, str(sheet_id)):
+                set_header_state(connection, str(sheet_id), "detected", card["header_row"])
+                tasks.add_task(
+                    start_draft, factory,
+                    partial(run_pending, factory, embed=embed, jev=jev, qwen=qwen,
+                            jev_batch=jev_batch, qwen_batch=qwen_batch),
+                    str(file_id), str(sheet_id), card["revision"],
+                )
+            return card
 
     @router.post("/files/{file_id}/sheets/{sheet_id}/vector-target")
     def vector_target(file_id: UUID, sheet_id: UUID, request: VectorRequest):

@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from dotenv import dotenv_values
-from typing_extensions import TypedDict
+from typing_extensions import NotRequired, TypedDict
 
 from app.config import ENV_FILE
 
@@ -21,6 +21,10 @@ IngestionSettings = TypedDict(
         "max_columns": int,
         "preview_columns": int,
         "max_uncompressed_bytes": int,
+        "splitter_config": NotRequired[Path],
+        "complexity_config": NotRequired[Path],
+        "complexity_scripts_dir": NotRequired[Path],
+        "complexity_timeout": NotRequired[int],
     },
 )
 BACKEND = Path(__file__).resolve().parents[1]
@@ -39,6 +43,9 @@ def load_ingestion_settings(environment: Mapping[str, str] | None = None) -> Ing
         return result
 
     storage = Path(values.get("UPLOAD_STORAGE_DIR", "data/uploads"))
+    splitter = values.get("ROSTER_SPLITTER_CONFIG")
+    complexity = values.get("ROSTER_COMPLEXITY_CONFIG")
+    scripts = values.get("ROSTER_COMPLEXITY_SCRIPTS_DIR")
     return {
         "storage_dir": (storage if storage.is_absolute() else BACKEND / storage).resolve(),
         "max_upload_bytes": integer("MAX_UPLOAD_SIZE_MB", 50, 500) * 1024 * 1024,
@@ -49,4 +56,8 @@ def load_ingestion_settings(environment: Mapping[str, str] | None = None) -> Ing
         "max_columns": integer("MAX_PARSE_COLUMNS", 512, 16384),
         "preview_columns": integer("PREVIEW_MAX_COLUMNS", 30, 100),
         "max_uncompressed_bytes": integer("MAX_XLSX_UNCOMPRESSED_MB", 250, 1000) * 1024 * 1024,
+        **({"splitter_config": (BACKEND / splitter).resolve()} if splitter else {}),
+        **({"complexity_config": (BACKEND / complexity).resolve()} if complexity else {}),
+        **({"complexity_scripts_dir": (BACKEND / scripts).resolve()} if scripts else {}),
+        "complexity_timeout": integer("ROSTER_COMPLEXITY_TIMEOUT_SECONDS", 90, 300),
     }

@@ -22,6 +22,7 @@ def matching_confirmation(connection, file, sheet):
         "WHERE f.file_hash=? AND f.file_type=? AND f.original_filename=? "
         "AND f.source_file_id<>? AND f.archived=0 AND f.status='parsed' "
         "AND COALESCE(f.output_schema_id,'')=COALESCE(?,'') "
+        "AND hc.confirmed_by<>'roster_pipeline' "
         "AND s.sheet_index=? AND s.sheet_name=? AND w.rejected=0 "
         "AND w.confirmed_revision=s.current_extraction_revision ORDER BY hc.confirmed_at DESC",
         file["file_hash"],

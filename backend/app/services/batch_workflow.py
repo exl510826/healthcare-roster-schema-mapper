@@ -17,6 +17,29 @@ from app.services.model_calls import record_model_call
 from app.services.sheet_workflow import require_confirmed
 
 
+def batch_retrieval(prepared, records, settings, embed):
+    """Keep persisted shortlists for unfinished rows across fair-queue turns."""
+    index = prepared["index"]
+    stamp = [index["semantic_index_version_id"], settings["top_k"]] if index else None
+    eligible = set(prepared["eligible"])
+    cached = {
+        row["source_header_id"]: {
+            "source_header_id": row["source_header_id"],
+            "retrieval_status": "semantic_retrieved",
+            "semantic_index_version_id": stamp[0],
+            "candidates": row["candidates"],
+            "message": None,
+        }
+        for row in records
+        if stamp
+        and row.get("candidate_stamp") == stamp
+        and row.get("candidates")
+        and row["source_header_id"] in eligible
+    }
+    fresh = retrieve_prepared({**prepared, "eligible": eligible - cached.keys()}, settings, embed)
+    return {**{row["source_header_id"]: row for row in fresh["rows"]}, **cached}, stamp
+
+
 def model_row(row, result, header, context, retrieval, defaults, settings):
     provenance = build_ai_provenance(result, settings, retrieval["semantic_index_version_id"])
     provenance["retrieval_evidence"] = [
@@ -76,8 +99,7 @@ def process_batched_run(factory, run_id, embed=None, jev=None, qwen=None, one_ba
         connection.commit()
     unfinished = {r["source_header_id"] for r in run["rows"] if r["processing_status"] != "done"}
     prepared["eligible"] = [i for i in prepared["eligible"] if i in unfinished]
-    retrieved = retrieve_prepared(prepared, semantic, embed)
-    retrievals = {r["source_header_id"]: r for r in retrieved["rows"]}
+    retrievals, candidate_stamp = batch_retrieval(prepared, run["rows"], semantic, embed)
     memory = {r["source_header_id"]: r for r in prepared["memory"]["suggestions"]}
     headers = {h["source_header_id"]: h for h in prepared["headers"]}
     records = run["rows"]
@@ -89,6 +111,9 @@ def process_batched_run(factory, run_id, embed=None, jev=None, qwen=None, one_ba
         identifier = row["source_header_id"]
         retrieval = retrievals[identifier]
         row["candidates"] = retrieval["candidates"]
+        row["candidate_stamp"] = (
+            candidate_stamp if retrieval["retrieval_status"] == "semantic_retrieved" else None
+        )
         suggestion = memory[identifier]
         if row["processing_status"] == "running":
             row.update(

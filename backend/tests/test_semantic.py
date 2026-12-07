@@ -127,7 +127,8 @@ def test_langchain_ollama_boundary_and_config(monkeypatch):
     assert (
         calls[0]["dimensions"] == 2 and calls[0]["client_kwargs"]["timeout"] == settings["timeout"]
     )
-    assert model_health(settings, lambda *_: values)
+    assert model_health(settings)
+    assert calls[-1]["client_kwargs"]["timeout"] == settings["timeout"]
     for path in (Path(__file__).parents[1] / "app").rglob("*.py"):
         imports = [
             node.module or ""

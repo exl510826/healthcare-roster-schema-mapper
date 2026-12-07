@@ -4,11 +4,37 @@ export type SourceSheet = {
   source_sheet_id: string; sheet_name: string; sheet_index: number;
   selected_header_row: number | null; is_selected: boolean; current_extraction_revision?: number;
 };
+export type SplitOutput = {
+  filename: string; source_file_id: string; sheet_names: string[];
+  change_type: string | null; entity_type: string | null;
+  ready_sheet_names?: string[];
+  complexity?: {
+    complexity: 'SIMPLE' | 'MEDIUM' | 'COMPLEX'; state: 'ready' | 'held' | 'failed';
+    message: string | null; transformed: boolean;
+    removed_sheets: { sheet_name: string; reason: string }[];
+    header_version?: number; header_version_status?: 'NEW' | 'EXISTING';
+  };
+};
+export type FileSplit = {
+  split_id: string; status: 'split' | 'passed_through'; original_filename: string;
+  sheet_pipeline?: boolean;
+  outputs: SplitOutput[]; control_sheets: string[];
+  skipped_sheets: { sheet_name: string; reason: string }[];
+};
+export type SplitPipelineSheet = {
+  file_id: string; sheet_id: string; sheet_name: string;
+  header_state: 'pending' | 'detected' | 'review' | 'failed';
+  suggested_row: number | null; message: string | null;
+  revision: number; confirmed_revision: number | null; rejected: boolean | null;
+  mapping_status: 'queued' | 'running' | 'draft' | 'approved' | 'failed' | null;
+  run_id: string | null;
+};
 export type SourceFile = {
   source_file_id: string; original_filename: string; file_type: 'xlsx' | 'csv';
   file_size_bytes: number; file_hash: string; status: string; sheets: SourceSheet[]; extraction?: ExtractionState;
   source_lob?: string | null; output_schema_id?: string | null; output_schema_version?: number; lob?: string | null; state?: string | null; roster_id?: string | null;
   provider_name?: string | null; source_datetime?: string | null; filename_parse_status?: string;
+  split?: FileSplit;
 };
 export type SourceHeader = {
   source_header_id: string; source_sheet_id: string; column_index: number; column_letter: string;
@@ -47,7 +73,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export function uploadRoster(file: File, onProgress: (percent: number) => void, signal: AbortSignal, outputSchemaId?: string): Promise<SourceFile> {
+export function uploadRoster(file: File, onProgress: (percent: number) => void, signal: AbortSignal, outputSchemaId?: string, splitterMode?: 'auto' | 'keep', manualHeaders = false): Promise<SourceFile> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const abort = () => xhr.abort();
@@ -64,9 +90,23 @@ export function uploadRoster(file: File, onProgress: (percent: number) => void, 
     };
     xhr.onerror = () => { cleanup(); reject(new Error('Upload failed. Check that the backend is running, then try again.')); };
     xhr.onabort = () => { cleanup(); reject(new DOMException('Aborted', 'AbortError')); };
-    const form = new FormData(); form.append('file', file); if (outputSchemaId) form.append('output_schema_id', outputSchemaId); xhr.send(form);
+    const form = new FormData();
+    form.append('file', file);
+    if (outputSchemaId) form.append('output_schema_id', outputSchemaId);
+    if (splitterMode) {
+      form.append('splitter_mode', splitterMode);
+      form.append('run_complexity', 'true');
+      if (!manualHeaders) form.append('run_sheet_pipeline', 'true');
+    }
+    xhr.send(form);
   });
 }
+
+export const getSplit = (id: string, signal?: AbortSignal) => request<FileSplit>(`splits/${encodeURIComponent(id)}`, { signal });
+export const getSplitPipeline = (id: string, signal?: AbortSignal) =>
+  request<SplitPipelineSheet[]>(`splits/${encodeURIComponent(id)}/pipeline`, { signal });
+export const resumeSplitPipeline = (id: string, signal?: AbortSignal) =>
+  request<{ status: string }>(`splits/${encodeURIComponent(id)}/pipeline`, { method: 'POST', signal });
 
 export const getFile = (id: string, signal?: AbortSignal) => request<SourceFile>(encodeURIComponent(id), { signal });
 export const listFiles = (schema?: string, signal?: AbortSignal, offset = 0) => request<StoredFile[]>(`?${new URLSearchParams({ ...(schema !== undefined ? { output_schema_id: schema } : {}), offset: String(offset) })}`, { signal });

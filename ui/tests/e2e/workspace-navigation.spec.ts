@@ -150,6 +150,7 @@ test('files move through work queues and then appear in history', async ({ page 
   await expect(page.getByRole('region', { name: 'Choose Output Format' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Select a File to Map' })).toBeVisible();
   await expect(page.getByRole('combobox')).toHaveCount(1);
+  await page.getByLabel('Review all headers before starting mapping').check();
   await page.getByLabel('Roster file').setInputFiles({ name: 'synthetic.csv', mimeType: 'text/csv', buffer: Buffer.from('NPI\n0123456789\n') });
   await expect(page.getByRole('link', { name: 'Review uploaded headers' })).toBeVisible();
   await page.getByRole('link', { name: 'View File Lifecycle', exact: true }).click();

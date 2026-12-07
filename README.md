@@ -157,13 +157,52 @@ Rendering NPI,Given Name,Surname,Internal Comment
 ```
 
 1. Open **Process a File**, choose the active **Medicaid Demographics** format, and upload the CSV.
-2. Click **Review uploaded headers**. The app selects its suggested row. Check the column names, choose a different row if needed, then click **Extract Headers** and **Save Header**.
-3. Click **Go to Mapping** in the green box below **Save Header**. You can also use **Map Columns** to find sheets ready to map or continue an existing mapping.
+2. In **Header Detection and Mapping**, check the CSV's status. If it needs header review, open **Review headers**, choose the correct row, then click **Extract Headers** and **Save Header**.
+3. Click **Review mapping** in the pipeline results, or **Go to Mapping** in header review. You can also use **Map Columns** to find sheets ready to map or continue an existing mapping.
 4. Review the mapping grid. Use the dropdowns to select the standard fields in the example table above. For `Internal Comment`, choose `NO_VALID_MAPPING` if no output field applies. A fresh database has no previous approved file mappings; suggestions depend on the configured models and still need your review.
 5. If the sheet is marked **Auto-approved (Tier 0)**, skip to export. Otherwise, **Save Draft**, enter a reviewer name, and **Approve File Mapping**. If approval is disabled, the explanation beside it identifies what needs attention and highlights affected columns.
 6. Download the approved **Mapping Excel** or **Mapping JSON** report from **Past Mappings**. Reopen it later to inspect the saved decisions and revisions.
 
 Use **Process a File** to choose an output format and upload a roster. This page opens when you refresh the browser. Open **Observability → File Lifecycle** to see each sheet’s status and pick up where you left off. **Header History** and **Past Mappings** contain saved results and downloads.
+
+### Validate and split workbooks
+
+Choosing a roster runs the local file splitter. CSV and standard workbooks with one data sheet pass through. Standard workbooks with multiple populated data sheets generate one workbook per sheet. Select **Keep standard workbooks together** to map those sheets from the original workbook. PDI filenames such as `MDCD_CO_DLG_17_ExampleClinic_ALL_123456_20261207.xlsx` use change-type rules instead. ALL groups tabs by change type and splits ACT tabs individually. Other PDI transaction types pass through with their matching data sheets. PDI inputs require a visible CONTROL sheet and a data sheet with a candidate row of at least eight populated cells.
+
+Use **Download workbook** to get the splitter's output. CONTROL sheets stay in the generated workbooks. The mapper excludes control, instruction, hidden and ineligible tabs from header review. Split children retain cell formatting and formulas as stored expressions. Formulas that reference removed tabs and specialized Excel features may need adjustment in Excel.
+
+For roster-specific aliases, optionally point `ROSTER_SPLITTER_CONFIG` in `backend/.env` at a local JSON file. Relative paths are resolved from `backend`. The roster ID is the key. For example, `{"MDCD_CO_DLG_17":{"department":"Example","sheets":[{"sheet_names":"Provider Adds;New Providers","change_type":"ADD","entity_type":"INDIVIDUAL"}]}}`. With this file configured, a PDI roster must have an entry with a department. Otherwise the splitter uses standard change-type aliases.
+
+### Complexity processing before header review
+
+The app prepares each splitter output locally. **SIMPLE** checks for roster records and removes excluded or empty sheets, preserving the CONTROL sheets. **MEDIUM** holds the workbook for manual review. **COMPLEX** runs its configured local transform, then applies the SIMPLE checks. Standard uploads default to SIMPLE. Failed and held outputs remain downloadable from **Validate and Split**.
+
+**Header Detection and Mapping** shows every eligible sheet across the resulting files. The pipeline saves confidently detected headers and prepares a mapping draft. An uncertain sheet waits for you to open **Review headers**, select and extract the correct row, and click **Save Header**. Draft generation then continues for that sheet. Other sheets continue while it waits. Review and approve each mapping draft before exporting. Select **Review all headers before starting mapping** on the upload page if you want to choose and save every header row yourself.
+
+Run the standard forward migration command after updating the checkout. SQL Server records the per-output result and start/end times. The workbook's cleaned first-row column layout stays separate from header detection. It gets a reusable, versioned JSON snapshot that can be downloaded under **Complexity Processing**. When sheet removal requires rewriting a workbook, cached formula values are used. Files forwarded byte-for-byte retain their original formulas.
+
+For roster-specific routing, set `ROSTER_COMPLEXITY_CONFIG` in `backend/.env` to a local JSON file. Relative paths are resolved from `backend`. The keys under a roster ID use the splitter's canonical change type such as `ADD`, `CHANGE`, or `TERM`. Configured PDI files with missing routes fail with an explanation. `DEFAULT` is an optional fallback within a roster.
+
+```json
+{
+  "avoid_sheet_keywords": ["instruction", "readme"],
+  "empty_row_phrases": ["no data", "no records"],
+  "routes": {
+    "MDCD_CO_DLG_17": {
+      "ADD": "SIMPLE",
+      "TERM": "MEDIUM",
+      "CHANGE": {
+        "complexity": "COMPLEX",
+        "script": "transform_co.py",
+        "roster_name": "Example Clinic",
+        "script_config": {}
+      }
+    }
+  }
+}
+```
+
+For COMPLEX routes, install the trusted script in the directory named by `ROSTER_COMPLEXITY_SCRIPTS_DIR`. The script receives six arguments in order: input workbook, local config JSON, roster name, ISO date, version (1 for local uploads), and output workbook. It must preserve CONTROL and write headers in row 1. The backend runs the script in a temporary local directory with a bounded timeout (`ROSTER_COMPLEXITY_TIMEOUT_SECONDS`, default 90). A successful transform exposes a separate `-T.xlsx` download. Files and script output stay local. The app uses SQL Server and local storage for this stage, so no GCS, Pub/Sub, PostgreSQL or Ab Initio services are needed.
 
 **Standard Columns** lets you choose the output format to edit. Use **Add a line of business** to create a Medicare, Dental, or custom format. Then use **Add Standard Column** to enter its first standard column and LOB target together. For example, add `MEDICARE_PTAN` with the target `PTAN` and the LOB `MEDICARE`. You can also use the sample JSON under **Import catalogue** to add several columns to the selected format. A successful save rebuilds the search index automatically.
 

@@ -15,7 +15,32 @@ from app.reasoning.batch import (
     qwen_results,
 )
 from app.reasoning.config import load_reasoning_settings
+from app.services.batch_workflow import batch_retrieval
 from app.services.bulk_mapping import run_metrics
+
+
+def test_batch_resumes_same_shortlist_but_refreshes_changed_evidence(monkeypatch):
+    def retrieve(prepared, settings, embed):
+        return {"rows": [
+            {"source_header_id": key, "candidates": ["fresh"]}
+            for key in prepared["eligible"]
+        ]}
+
+    monkeypatch.setattr("app.services.batch_workflow.retrieve_prepared", retrieve)
+    rows = [
+        {"source_header_id": "saved", "candidate_stamp": ["current", 5], "candidates": ["old"]},
+        {"source_header_id": "removed", "candidate_stamp": ["current", 5], "candidates": ["old"]},
+    ]
+    prepared = {
+        "index": {"semantic_index_version_id": "current"},
+        "eligible": {"saved", "new"},
+    }
+    result, _ = batch_retrieval(prepared, rows, {"top_k": 5}, None)
+    assert {key: row["candidates"] for key, row in result.items()} == {
+        "saved": ["old"], "new": ["fresh"],
+    }
+    result, _ = batch_retrieval(prepared, rows, {"top_k": 3}, None)
+    assert result["saved"]["candidates"] == ["fresh"]
 
 
 def config(**extra):
@@ -131,6 +156,7 @@ def test_invalid_local_row_retries_only_that_row_and_keeps_other_results():
                 },
                 "h1": local_answer(group[1]),
             }
+        assert "previous output failed validation" in messages[-1][1]
         return {"h0": local_answer(group[0])}
 
     result, requests = qwen_results(items(2), {}, config(), invoke, "seed")

@@ -7,7 +7,11 @@ from zipfile import BadZipFile, ZipFile
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 from openpyxl import load_workbook
+from openpyxl.styles.fonts import Font
 from openpyxl.utils.exceptions import InvalidFileException
+
+# Vendor workbooks can use font family values beyond openpyxl's default descriptor.
+Font.family.max = 100
 
 
 def validate_xlsx(path: Path, max_uncompressed_bytes: int) -> None:
@@ -44,10 +48,13 @@ def validate_xlsx(path: Path, max_uncompressed_bytes: int) -> None:
 
 
 @contextmanager
-def open_workbook(path: Path):
+def open_workbook(path: Path, *, read_only=True, data_only=False):
     workbook = None
     try:
-        workbook = load_workbook(path, read_only=True, data_only=False, keep_links=False)
+        workbook = load_workbook(
+            path, read_only=read_only, data_only=data_only, keep_links=False,
+            rich_text=not read_only,
+        )
         yield workbook
     except (
         BadZipFile,

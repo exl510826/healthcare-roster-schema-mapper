@@ -15,7 +15,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $backendRoot '.env'))) {
 }
 $nodeExe = (Get-Command node.exe -ErrorAction Stop).Source
 foreach ($port in @(8000, 5173)) {
-    $listener = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
+    # Windows can briefly report closed listeners with no owning process.
+    $listener = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
+        Where-Object { $_.OwningProcess -gt 0 }
     if ($listener) { throw "Port $port is already in use. Stop the existing server before starting Agent-Mapper." }
 }
 New-Item -ItemType Directory -Path $logRoot -Force | Out-Null

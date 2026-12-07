@@ -293,13 +293,19 @@ def sheet_card(connection, file, sheet):
 
 def require_confirmed(connection, file_id, sheet_id, revision):
     file, sheet = sheet_context(connection, file_id, sheet_id)
-    card = sheet_card(connection, file, sheet)
-    if not card["mapping_enabled"] or card["revision"] != revision:
+    facts = state_for(connection, sheet_id)
+    status, _ = header_stage(file.get("status"), sheet, facts)
+    kind = facts.get("sheet_type") or inferred_sheet_type(sheet["sheet_name"])
+    if (
+        status != "headers_saved"
+        or sheet["current_extraction_revision"] != revision
+        or (len(file["sheets"]) > 1 and not kind)
+    ):
         raise HTTPException(409, "Save Header for this current sheet revision before mapping.")
     return file, sheet
 
 
-def change_headers(connection, file_id, sheet_id, action, request):
+def change_headers(connection, file_id, sheet_id, action, request, *, automatic=False):
     try:
         sheet_lock(connection, sheet_id)
         file, sheet = sheet_context(connection, file_id, sheet_id)
@@ -360,7 +366,7 @@ def change_headers(connection, file_id, sheet_id, action, request):
                 revision,
                 sheet["selected_header_row"],
                 encode(snapshot),
-                "local_user",
+                "roster_pipeline" if automatic else "local_user",
             )
             connection.execute(
                 "UPDATE agent_mapper.sheet_workflows SET confirmed_revision=?,"
@@ -395,6 +401,8 @@ def change_headers(connection, file_id, sheet_id, action, request):
                 "reason": request.get("reason"),
                 "sheet_type": kind,
             },
+            actor_type="system" if automatic else "user",
+            actor_id="roster_pipeline" if automatic else "local_user",
         )
         result = sheet_card(connection, file, sheet)
         connection.commit()

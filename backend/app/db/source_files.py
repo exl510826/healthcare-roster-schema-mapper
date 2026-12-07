@@ -107,7 +107,7 @@ def get_source_file(connection, file_id: str) -> dict | None:
     return result
 
 
-def insert_source_file(connection, metadata: dict) -> dict:
+def insert_source_file(connection, metadata: dict, *, commit=True) -> dict:
     from app.memory.filename_context import parse_source_filename
     from app.output_schema.catalogue import USABLE_OUTPUT_FORMAT
 
@@ -128,7 +128,10 @@ def insert_source_file(connection, metadata: dict) -> dict:
             metadata["file_size_bytes"],
             "uploaded",
         )
-        context = parse_source_filename(metadata["original_filename"])
+        context = {
+            **parse_source_filename(metadata["original_filename"]),
+            **metadata.get("filename_context", {}),
+        }
         from app.output_schema.catalogue import DEMO_SUITE, verified_demo_fixture
 
         if verified_demo_fixture(metadata["original_filename"], metadata["file_hash"]):
@@ -192,7 +195,8 @@ def insert_source_file(connection, metadata: dict) -> dict:
 
         reuse_confirmed_headers(connection, metadata["source_file_id"])
         result = get_source_file(connection, metadata["source_file_id"])
-        connection.commit()
+        if commit:
+            connection.commit()
         return result
     except Exception:
         connection.rollback()

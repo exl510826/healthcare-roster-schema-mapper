@@ -5,7 +5,9 @@ const fixture = (name: string) => path.resolve('../backend/tests/fixtures', name
 
 test('workbook sheets, override, duplicate/blank headers, re-extraction and refresh', async ({ page, request }, testInfo) => {
   await page.goto('/#workspace');
-  await page.getByLabel('Output format').selectOption('');
+  await page.getByLabel('Output format', { exact: true }).selectOption('');
+  await page.getByLabel('Keep standard workbooks together').check();
+  await page.getByLabel('Review all headers before starting mapping').check();
   await page.getByLabel('Roster file', { exact: true }).setInputFiles(fixture('multiple_sheets.xlsx'));
   await expect(page.getByRole('link', { name: 'Review uploaded headers' })).toBeVisible();
   await page.getByRole('link', { name: 'Review Headers', exact: true }).click();
@@ -55,7 +57,8 @@ test('workbook sheets, override, duplicate/blank headers, re-extraction and refr
 
 test('CSV upload, preview, extraction and malformed-file feedback', async ({ page }, testInfo) => {
   await page.goto('/#workspace');
-  await page.getByLabel('Output format').selectOption('');
+  await page.getByLabel('Output format', { exact: true }).selectOption('');
+  await page.getByLabel('Review all headers before starting mapping').check();
   await page.getByLabel('Roster file', { exact: true }).setInputFiles(fixture('simple.csv'));
   await page.getByRole('link', { name: 'Review uploaded headers' }).click();
   await expect(page.getByRole('heading', { name: 'Row preview · CSV' })).toBeVisible();

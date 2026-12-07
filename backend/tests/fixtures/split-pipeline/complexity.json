@@ -1,0 +1,12 @@
+{
+  "routes": {
+    "MDCD_TX_DLG_192": {
+      "DEFAULT": "SIMPLE",
+      "ADD": {
+        "complexity": "COMPLEX",
+        "script": "promote_and_rename.py"
+      },
+      "FULL": "MEDIUM"
+    }
+  }
+}
