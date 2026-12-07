@@ -190,13 +190,19 @@ it('supports canonical activation controls', async () => {
 it('creates and edits LOB targets with immutable ID', async () => {
   await ready();
   await userEvent.click(screen.getByRole('button', { name: 'LOB targets' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Add LOB Target' }));
-  const form = within(screen.getByRole('form', { name: 'LOB target editor' }));
-  await userEvent.type(form.getByLabelText('LOB Target ID'), 'test.newlob');
+  const add = screen.getByRole('button', { name: 'Add LOB Target' });
+  await userEvent.click(add);
+  const addDialog = screen.getByRole('dialog', { name: 'Add LOB Target' });
+  const form = within(addDialog);
+  const id = form.getByLabelText('LOB Target ID');
+  expect(id).toHaveFocus();
+  expect(id).toHaveAttribute('placeholder', 'example.directory_reference');
+  await userEvent.type(id, 'test.newlob');
   await userEvent.type(form.getByLabelText('LOB Target Name'), 'New target');
   await userEvent.type(form.getByLabelText('LOB', { exact: true }), 'Demographics');
   await userEvent.click(form.getByRole('button', { name: 'Save LOB target' }));
   await screen.findByText(/Configuration saved/);
+  expect(addDialog).not.toBeInTheDocument();
   expect(vi.mocked(fetch).mock.calls.some(([url, options]) => String(url) === '/api/lob-targets' && options?.method === 'POST')).toBe(true);
   await userEvent.click(await screen.findByRole('button', { name: 'Edit test.lob' }));
   const editDialog = screen.getByRole('dialog', { name: 'Edit LOB Target' });
